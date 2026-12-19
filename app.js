@@ -89,7 +89,53 @@ function updBanner() {
   e.className = cls; e.textContent = t;
 }
 function nav(a) {
-  return `<div id="upd" class="upd"></div><div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button></div>`;
+  const n = insights().filter(x => x.s <= 1).length;
+  return `<div id="upd" class="upd"></div><div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button><button role="tab" data-n="avisos" class="${a === "a" ? "on" : ""}">Avisos${n ? ` <span class="bd">${n}</span>` : ""}</button></div>`;
+}
+/* ---------- avisos / sugestões ---------- */
+let avf = "";
+function insights() {
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), de = now.getDate(), dim = new Date(y, mo + 1, 0).getDate();
+  const key = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  const cur = key(now), pv = [1, 2, 3].map(i => { const d = new Date(y, mo - i, 1); return { k: key(d), n: new Date(y, mo - i + 1, 0).getDate() }; });
+  const q = (p, k) => (+(p.h || {})[k] || 0) + (+(p.hn || {})[k] || 0), fv = (p, k) => (+(p.f || {})[k] || 0) + (+(p.fn || {})[k] || 0);
+  const out = [], cg = new Map(), fr = x => x.u === "Kg" ? Math.ceil(x.v * 2) / 2 : Math.ceil(x.v);
+  P.forEach(p => {
+    const qs = pv.map(m => q(p, m.k)), sum = qs.reduce((a, b) => a + b, 0), base = sum / pv.reduce((a, m) => a + m.n, 0), qc = q(p, cur), rc = qc / de;
+    const gg = p.g || "SEM CATEGORIA"; const c = cg.get(gg) || { b: 0, c: 0 }; c.b += pv.reduce((a, m) => a + fv(p, m.k), 0) / pv.reduce((a, m) => a + m.n, 0); c.c += fv(p, cur) / de; cg.set(gg, c);
+    const rate = de >= 7 ? (base ? 0.5 * rc + 0.5 * base : rc) : base, e = +p.e || 0, u = p.u === "Kg" ? "kg" : "un", cov = rate > 0 ? e / rate : Infinity;
+    const base1 = { id: p.id, d: p.d, g: gg };
+    if (rate * 30 >= 3 && cov < 15) {
+      const need = fr({ v: rate * 15 - e, u: p.u }), cost = need * (+p.k || 0);
+      out.push({ ...base1, t: "c", s: e <= 0 ? 0 : cov < 7 ? 1 : 2, h: e <= 0 ? "Em falta" : `Estoque para ${Math.max(1, Math.floor(cov))} dia${Math.floor(cov) === 1 ? "" : "s"}`, x: `Vende cerca de ${num(Math.round(rate * 30 * 10) / 10)} ${u}/mês e tem ${num(e)} ${u}. Sugestão: comprar ${num(need)} ${u} para cobrir 15 dias${cost ? ` (~${brl(cost)} de custo)` : ""}.`, need, cost });
+    }
+    const act = qs.filter(x => x > 0).length;
+    if (de >= 7 && qc >= 5 && act >= 2 && base * 30 >= 3 && rc >= base * 1.3) {
+      const pc = Math.round((rc / base - 1) * 100);
+      out.push({ ...base1, t: "a", s: cov < 15 ? 1 : 2, h: `Vendendo ${pc}% acima da média`, x: `${num(Math.round(rc * 30 * 10) / 10)} ${u}/mês neste ritmo, contra ${num(Math.round(base * 30 * 10) / 10)} ${u}/mês nos últimos 3 meses. ${e <= 0 ? "Está em falta: " : `Estoque cobre ${isFinite(cov) ? Math.floor(cov) : "—"} dias. `}Não deixe faltar.` });
+    }
+    if (de >= 10 && base * 30 >= 6 && act >= 2 && rc <= base * 0.5) {
+      out.push({ ...base1, t: "q", s: 3, h: `Vendas caíram ${Math.round((1 - rc / base) * 100)}%`, x: `${num(Math.round(rc * 30 * 10) / 10)} ${u}/mês neste ritmo, contra ${num(Math.round(base * 30 * 10) / 10)} ${u}/mês nos últimos 3 meses.` });
+    }
+    const sold12 = monthsBack(12).some(m => q(p, m.k) > 0);
+    if (e > 0 && sold12 && sum === 0 && qc === 0 && (+p.k || 0) * e >= 50) {
+      out.push({ ...base1, t: "p", s: 4, h: "Parado há mais de 3 meses", x: `${num(e)} ${u} em estoque sem venda desde antes de ${new Date(y, mo - 3, 1).toLocaleDateString("pt-BR", { month: "long" })}. Dinheiro parado: ~${brl(e * (+p.k || 0))} de custo.` });
+    }
+  });
+  if (de >= 7) cg.forEach((c, g) => { if (c.b * 30 >= 500 && c.c >= c.b * 1.15) out.push({ id: "", d: g, g, t: "g", s: 3, h: `Categoria ${g} em alta`, x: `Faturamento ${Math.round((c.c / c.b - 1) * 100)}% acima da média diária dos últimos 3 meses.` }); });
+  return out.sort((a, b) => a.s - b.s || (b.cost || 0) - (a.cost || 0));
+}
+function avisos() {
+  const all = insights(), T = { "": "Todos", c: "Comprar", a: "Em alta", q: "Em queda", p: "Parados", g: "Categorias" };
+  const f = avf ? all.filter(x => x.t === avf) : all;
+  const buy = all.filter(x => x.t === "c"), tc = buy.reduce((a, x) => a + (x.cost || 0), 0);
+  R.innerHTML = `<main>${topbar(`<div><h1>Avisos</h1><div class="crumb">Empório &nbsp;›&nbsp; Sugestões e alertas</div></div>`)}${nav("a")}
+  <div class="cats" id="avc" role="tablist">${Object.entries(T).map(([k, n]) => `<button role="tab" data-f="${k}" class="${k === avf ? "on" : ""}">${n}<span>${k ? all.filter(x => x.t === k).length : all.length}</span></button>`).join("")}</div>
+  <div class="pad one">${buy.length && (!avf || avf === "c") ? `<div class="card full acc"><div class="lbl">Sugestão de compra (cobrir 15 dias)</div><div class="kv teal">${buy.length} produtos</div><div class="lbl">Custo estimado: ${brl(tc)}</div></div>` : ""}
+  ${f.length ? f.map(x => `<div class="card full al s${x.s}" ${x.id ? `data-id="${esc(x.id)}" role="link" tabindex="0"` : ""}><div class="ah">${esc(x.h)}</div><div class="an">${esc(x.d)}${x.t === "g" ? "" : ` <span class="lbl">· ${esc(x.g)}</span>`}</div><div class="lbl">${esc(x.x)}</div></div>`).join("") : `<div class="card full lbl">${loaded ? (P.length ? "Nenhum aviso por enquanto. Os avisos são recalculados a cada atualização dos dados do Hiper." : "Ainda não há produtos.") : "Carregando…"}</div>`}</div></main>`;
+  wireNav(); renderTopExtras();
+  document.querySelectorAll("#avc button").forEach(b => b.onclick = () => { avf = b.dataset.f; avisos(); });
+  document.querySelectorAll(".al[data-id]").forEach(c => { const go = () => location.hash = "p-" + encodeURIComponent(c.dataset.id); c.onclick = go; c.onkeydown = e => { if (e.key === "Enter") go(); }; });
 }
 function wireNav() {
   updBanner();
@@ -418,12 +464,13 @@ function route() {
   if (!user) return;
   window.scrollTo(0, 0);
   const h = location.hash.slice(1);
-  if (h.startsWith("p-")) detail(decodeURIComponent(h.slice(2))); else if (h === "estatisticas") stats(); else list();
+  if (h.startsWith("p-")) detail(decodeURIComponent(h.slice(2))); else if (h === "estatisticas") stats(); else if (h === "avisos") avisos(); else list();
 }
 function refresh() {
   if (!user) return;
   const h = location.hash.slice(1);
   if (h === "estatisticas") { stats(); return; }
+  if (h === "avisos") { avisos(); return; }
   if (!h.startsWith("p-")) { if ($("#b")) rows(); else list(); return; }
   const id = decodeURIComponent(h.slice(2)), p = P.find(x => x.id === id);
   if (!p || !$("#ve") && tab === "d" || tab === "s") { if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) detail(id); return; }

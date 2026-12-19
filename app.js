@@ -220,22 +220,15 @@ function detail(id) {
   if (tab === "s") body = statsView(p);
   else body = `<div class="pad"><div class="card"><div class="g2"><div><div class="lbl">Descrição</div><div class="val">${esc(p.d)}</div></div><div><div class="lbl">Código</div><div class="val">${esc(p.c)}</div></div></div><div class="lbl">Categoria</div><div class="val" style="margin-bottom:0">${esc(p.g || "—")}</div></div>
   <div class="card acc"><div class="lbl">Preço</div><div class="val teal">${brl(p.p)}</div><div class="lbl">Preço de custo</div><div class="val" style="margin-bottom:0">${brl(p.k)}</div></div>
-  <div class="card full"><div class="g3"><div><div class="lbl">Estoque mínimo</div><div class="val" style="margin-bottom:0" id="vm">${num(p.m)}</div></div><div><div class="lbl">Estoque atual</div><div class="val" style="margin-bottom:0" id="ve">${num(p.e)}</div></div><div><div class="lbl">Unidade de medida</div><div class="val" style="margin-bottom:0">${esc(p.u || "Un")}</div></div></div></div>
-  <div class="card full"><h3>Ajustar estoque</h3><div class="adj"><button class="btn o" id="mn" aria-label="Diminuir">−</button><input type="number" id="qt" step="${step}" value="1" aria-label="Quantidade"><button class="btn o" id="pl" aria-label="Aumentar">+</button><select id="mt" aria-label="Motivo"><option>Compra</option><option>Contagem</option><option>Perda</option><option>Devolução de cliente</option></select><button class="btn" id="ok">Aplicar ajuste</button></div>
-  <div class="hint lbl">Contagem: informe quanto existe agora. Perda diminui o estoque.</div>
-  <div class="adj" style="margin-top:14px"><label class="lbl" for="mi">Estoque mínimo</label><input type="number" id="mi" step="${step}" min="0" value="${p.m || 0}"><button class="btn o" id="sm">Salvar mínimo</button></div>
-  <ul class="hist" id="hs"></ul></div></div>`;
+  <div class="card full"><div class="g3"><div><div class="lbl">Estoque mínimo</div><div class="val" style="margin-bottom:0" id="vm">${num(p.m)}</div></div><div><div class="lbl">Estoque atual (Hiper)</div><div class="val" style="margin-bottom:0" id="ve">${num(p.e)}</div></div><div><div class="lbl">Unidade de medida</div><div class="val" style="margin-bottom:0">${esc(p.u || "Un")}</div></div></div></div>
+  <div class="card full"><h3>Estoque mínimo</h3><div class="adj"><label class="lbl" for="mi">Avisar quando ficar abaixo de</label><input type="number" id="mi" step="${step}" min="0" value="${p.m || 0}"><button class="btn o" id="sm">Salvar mínimo</button></div>
+  <div class="hint lbl">O estoque atual vem do Hiper e é atualizado automaticamente. Para corrigir a quantidade, faça o ajuste no Hiper.</div></div></div>`;
   R.innerHTML = `<main>${topbar(`<div><h1><a class="back" id="bk" role="button" tabindex="0" aria-label="Voltar">←</a>${esc(p.d)}</h1><div class="crumb">Empório &nbsp;›&nbsp; <a id="cl">Lista de Produtos</a> &nbsp;›&nbsp; ${esc(p.d)}</div></div>`)}
   <div class="tabs" role="tablist"><button role="tab" data-t="d" class="${tab === "d" ? "on" : ""}">Detalhes do produto</button><button role="tab" data-t="s" class="${tab === "s" ? "on" : ""}">Estatísticas</button></div>${body}</main>`;
   wireBack(); renderTopExtras();
   $("#cl").onclick = () => location.hash = "";
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.t; detail(id); });
   if (tab === "d") {
-    hist(p);
-    const qt = $("#qt");
-    $("#mn").onclick = () => qt.value = Math.round((+qt.value - 1) * 1000) / 1000;
-    $("#pl").onclick = () => qt.value = Math.round((+qt.value + 1) * 1000) / 1000;
-    $("#ok").onclick = () => adjust(p.id);
     $("#sm").onclick = () => {
       const v = +$("#mi").value;
       if (isNaN(v) || v < 0) return toast("Informe um estoque mínimo válido.");
@@ -414,7 +407,7 @@ function refresh() {
   if (!h.startsWith("p-")) { if ($("#b")) rows(); else list(); return; }
   const id = decodeURIComponent(h.slice(2)), p = P.find(x => x.id === id);
   if (!p || !$("#ve") && tab === "d" || tab === "s") { if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) detail(id); return; }
-  $("#ve").textContent = num(p.e); $("#vm").textContent = num(p.m); hist(p);
+  $("#ve").textContent = num(p.e); $("#vm").textContent = num(p.m);
   const sy = $("#sy"); if (sy) renderTopExtras();
 }
 addEventListener("hashchange", route);

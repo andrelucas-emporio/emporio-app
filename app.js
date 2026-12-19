@@ -95,24 +95,38 @@ function wireNav() {
   updBanner();
   document.querySelectorAll(".tabs.main button").forEach(b => b.onclick = () => location.hash = b.dataset.n);
 }
+const LOGO = `<svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"><path d="M27 33H10v34h17M10 50h14"/><path d="M62 38a16 16 0 1 0 0 24"/><path d="M70 67V33h9a8.5 8.5 0 0 1 0 17h-9M80 50l8 17"/></svg>`;
 function topbar(inner) {
-  return `<div class="top">${inner}<div class="tx" id="tx"></div></div>`;
+  return `<div class="top"><button class="av" id="av" aria-label="Menu" aria-haspopup="true">${LOGO}</button>${inner}<div class="tx" id="tx"></div></div>`;
 }
+const gf = (id, daily) => { let i = document.getElementById(id); if (!i) { i = document.createElement("input"); i.type = "file"; i.id = id; i.accept = ".csv,text/csv,text/plain"; i.hidden = true; i.onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readCsv(f, daily); }; document.body.appendChild(i); } return i; };
+function closeMenu() { const m = $("#mnu"); if (m) m.remove(); }
+function openMenu() {
+  if ($("#mnu")) return closeMenu();
+  const m = document.createElement("div"); m.id = "mnu"; m.className = "mnu"; m.setAttribute("role", "menu");
+  m.innerHTML = `<div class="mh"><span class="lg">${LOGO}</span><div><b>Empório Coisas da Roça</b><div class="lbl">${esc(user && user.email || "")}</div></div></div>
+  <button role="menuitem" id="m1">Importar produtos (CSV)</button><button role="menuitem" id="m2">Importar vendas diárias (CSV)</button>
+  ${installEvt ? `<button role="menuitem" id="m3">Instalar app</button>` : ""}<button role="menuitem" id="m4" class="dg">Sair</button>`;
+  document.body.appendChild(m);
+  $("#m1").onclick = () => { closeMenu(); gf("fl", false).click(); };
+  $("#m2").onclick = () => { closeMenu(); gf("fd", true).click(); };
+  if ($("#m3")) $("#m3").onclick = async () => { closeMenu(); installEvt.prompt(); await installEvt.userChoice; installEvt = null; };
+  $("#m4").onclick = () => { closeMenu(); signOut(auth); };
+  setTimeout(() => { const h = e => { if (!e.target.closest("#mnu, #av")) { closeMenu(); } if (!$("#mnu")) removeEventListener("click", h); }; addEventListener("click", h); }, 0);
+}
+addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
 function renderTopExtras() {
   const t = $("#tx"); if (!t) return;
   t.innerHTML = `<span class="chip ${fromCache && !navigator.onLine ? "off" : ""}" id="sy">${navigator.onLine ? (fromCache && !loaded ? "Conectando…" : "Sincronizado") : "Offline"}</span>` +
-    (installEvt ? `<button class="imp" id="ins">Instalar app</button>` : "") +
-    `<button class="imp" id="so">Sair</button>`;
-  $("#so").onclick = () => signOut(auth);
-  if ($("#ins")) $("#ins").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; renderTopExtras(); };
+    "";
+  const a = $("#av"); if (a) a.onclick = openMenu;
 }
 addEventListener("online", () => renderTopExtras());
 addEventListener("offline", () => renderTopExtras());
 
 function list() {
   R.innerHTML = `<main>${topbar(`<div><h1>Lista de Produtos</h1><div class="crumb">Empório</div></div>
-  <div class="search"><input id="q" placeholder="Buscar por código ou descrição" aria-label="Buscar por código ou descrição" autocomplete="off"></div>
-  <button class="imp" id="imp">Importar CSV</button><input type="file" id="fl" accept=".csv,text/csv,text/plain" hidden>`)}
+  <div class="search"><input id="q" placeholder="Buscar por código ou descrição" aria-label="Buscar por código ou descrição" autocomplete="off"></div>`)}
   ${nav("p")}<div class="cats" id="cats" role="tablist" aria-label="Filtrar por categoria"></div>
   <div class="tb"><label><input type="checkbox" id="lw"> Estoque baixo</label><label>Ordenar <select id="so2"><option value="d">Descrição</option><option value="c">Código</option><option value="p">Preço</option><option value="e">Estoque</option><option value="m">Mínimo</option></select></label><span class="lbl" id="cnt"></span></div>
   <div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div></main>`;
@@ -120,8 +134,6 @@ function list() {
   $("#q").oninput = e => { q = e.target.value; rows(); };
   $("#lw").onchange = e => { onlyLow = e.target.checked; rows(); };
   $("#so2").onchange = e => { srt = { k: e.target.value, a: 1 }; rows(); };
-  $("#imp").onclick = () => $("#fl").click();
-  $("#fl").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readCsv(f); };
   wireNav(); rows(); renderTopExtras();
 }
 
@@ -150,7 +162,7 @@ function rows() {
   $("#b").innerHTML = a.length ? a.map(p => {
     const l = isLow(p);
     return `<tr data-id="${esc(p.id)}"><td class="c" data-l="Cód.">${esc(p.c)}</td><td class="dsc">${esc(p.d)}</td><td class="c" data-l="Preço">${brl(p.p)}</td><td data-l="Estoque">${num(p.e)} ${esc(p.u || "")}</td><td data-l="Mín.">${num(p.m)}</td><td class="${l ? "sim" : "nao"}"><span class="dot"></span>${l ? "Baixo" : "Ok"}</td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="empty">${loaded ? (P.length ? "Nenhum produto encontrado. Tente outro código ou descrição." : "Ainda não há produtos. Toque em Importar CSV para cadastrar.") : "Carregando produtos…"}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">${loaded ? (P.length ? "Nenhum produto encontrado. Tente outro código ou descrição." : "Ainda não há produtos. Use o menu (logo no canto superior esquerdo) para importar o CSV.") : "Carregando produtos…"}</td></tr>`;
   document.querySelectorAll("#b tr[data-id]").forEach(r => r.onclick = () => { tab = "d"; location.hash = "p-" + encodeURIComponent(r.dataset.id); });
 }
 
@@ -173,13 +185,11 @@ function stats() {
   <div class="card full"><h3>Vendas por dia</h3>${dias.length ? `<table class="dd"><thead><tr><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>TM</th></tr></thead><tbody>${dias.map(d => {
     const dt = new Date(+d.id.slice(0, 4), +d.id.slice(5, 7) - 1, +d.id.slice(8, 10));
     return `<tr><td>${dt.toLocaleDateString("pt-BR", { day: "2-digit" })} <span class="lbl">${dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}</span></td><td>${brl(d.t)}</td><td>${d.n ? num(d.n) : "—"}</td><td>${d.n ? brl(d.t / d.n) : "—"}</td></tr>`;
-  }).join("")}</tbody><tfoot><tr><td>Total</td><td>${brl(cur.t)}</td><td>${cur.n ? num(cur.n) : "—"}</td><td>${cur.n ? brl(tm) : "—"}</td></tr></tfoot></table>` : `<p class="lbl">${loaded ? "Ainda não há vendas diárias neste mês. Elas chegam pela importação automática ou pelo botão abaixo." : "Carregando…"}</p>`}</div>
-  <div class="card full"><button class="btn o" id="id">Importar vendas diárias (CSV)</button><input type="file" id="fd" accept=".csv,text/csv,text/plain" hidden><div class="hint lbl">Colunas: Data e Valor total (opcional: Número de vendas).</div></div></div></main>`;
+  }).join("")}</tbody><tfoot><tr><td>Total</td><td>${brl(cur.t)}</td><td>${cur.n ? num(cur.n) : "—"}</td><td>${cur.n ? brl(tm) : "—"}</td></tr></tfoot></table>` : `<p class="lbl">${loaded ? "Ainda não há vendas diárias neste mês. Elas chegam pela importação automática ou pelo menu (logo no canto superior esquerdo)." : "Carregando…"}</p>`}</div>
+</div></main>`;
   wireNav(); renderTopExtras();
   $("#pv").onclick = () => { mes = ms[i + 1]; stats(); };
   $("#nx").onclick = () => { mes = ms[i - 1]; stats(); };
-  $("#id").onclick = () => $("#fd").click();
-  $("#fd").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readCsv(f, true); };
 }
 
 /* ---------- produto ---------- */

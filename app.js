@@ -37,7 +37,7 @@ const toast = t => {
   clearTimeout(toast.h); toast.h = setTimeout(() => e.className = "toast", 3200);
 };
 
-let user = null, P = [], V = [], unsubs = [], mes = "", fromCache = true, loaded = false;
+let user = null, P = [], V = [], META = {}, unsubs = [], mes = "", fromCache = true, loaded = false;
 let q = "", srt = { k: "d", a: 1 }, onlyLow = false, cat = "", tab = "d";
 const isLow = p => (p.e || 0) <= 0 || (p.e || 0) < (p.m || 0);
 
@@ -45,12 +45,13 @@ const isLow = p => (p.e || 0) <= 0 || (p.e || 0) < (p.m || 0);
 onAuthStateChanged(auth, u => {
   user = u;
   unsubs.forEach(f => f()); unsubs = [];
-  P = []; V = []; loaded = false;
+  P = []; V = []; META = {}; loaded = false;
   if (!u) { login(); return; }
   unsubs.push(onSnapshot(collection(db, "produtos"), { includeMetadataChanges: true }, s => {
     P = s.docs.map(d => ({ id: d.id, ...d.data() }));
     fromCache = s.metadata.fromCache; loaded = true; refresh();
   }, e => toast("Erro de sincronização: " + e.message)));
+  unsubs.push(onSnapshot(doc(db, "meta", "sync"), s => { META = s.data() || {}; updBanner(); }, () => {}));
   unsubs.push(onSnapshot(collection(db, "vendas_dia"), s => {
     V = s.docs.map(d => ({ id: d.id, ...d.data() })); refresh();
   }, e => toast("Erro de sincronização: " + e.message)));
@@ -75,10 +76,23 @@ function login() {
 }
 
 /* ---------- lista ---------- */
+function updBanner() {
+  const e = $("#upd"); if (!e) return;
+  const d = x => (x && x.toDate ? x.toDate() : null);
+  const f = x => x.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às");
+  const ok = d(META.em), er = d(META.erro_em);
+  let cls = "upd", t;
+  if (er && (!ok || er > ok)) { cls += " err"; t = `⚠ Falha na atualização em ${f(er)}${META.erro_msg ? ": " + esc(META.erro_msg) : ""}. Últimos dados: ${ok ? f(ok) : "nenhum"}`; }
+  else if (!ok) t = "Aguardando a primeira atualização automática do Hiper";
+  else if (Date.now() - ok > 26 * 3600 * 1000) { cls += " warn"; t = `Dados desatualizados. Última atualização em ${f(ok)}`; }
+  else t = `Dados do Hiper atualizados em ${f(ok)}`;
+  e.className = cls; e.textContent = t;
+}
 function nav(a) {
-  return `<div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button></div>`;
+  return `<div id="upd" class="upd"></div><div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button></div>`;
 }
 function wireNav() {
+  updBanner();
   document.querySelectorAll(".tabs.main button").forEach(b => b.onclick = () => location.hash = b.dataset.n);
 }
 function topbar(inner) {

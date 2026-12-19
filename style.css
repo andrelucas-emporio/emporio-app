@@ -128,3 +128,5 @@ td.dsc{font-weight:400}
 .dd th:first-child,.dd td:first-child{text-align:left}.dd th{font-size:12px;color:var(--mut);font-weight:400}
 .dd tfoot td{font-weight:500;border-bottom:0}
 @media (max-width:700px){.kpis{grid-template-columns:1fr}.dd tbody tr,.dd tfoot tr{display:table-row;padding:0}.dd td,.dd th{display:table-cell}.dd thead{display:table-header-group}.kv{font-size:22px}}
+.upd{padding:7px 16px;font-size:12px;color:var(--mut);background:var(--card);border-bottom:1px solid var(--line)}
+.upd.err{background:#b71c1c;color:#fff}.upd.warn{background:#ef6c00;color:#fff}

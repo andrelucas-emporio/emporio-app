@@ -93,7 +93,21 @@ function nav(a) {
   return `<div id="upd" class="upd"></div><div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button><button role="tab" data-n="avisos" class="${a === "a" ? "on" : ""}">Avisos${n ? ` <span class="bd">${n}</span>` : ""}</button></div>`;
 }
 /* ---------- avisos / sugestões ---------- */
-let avf = "";
+let avf = "", sel = new Set();
+function wireSum(dias) {
+  const box = $("#sum"), ids = dias.map(d => d.id); [...sel].forEach(i => { if (!ids.includes(i)) sel.delete(i); });
+  const upd = () => {
+    const it = dias.filter(d => sel.has(d.id)), t = it.reduce((a, d) => a + d.t, 0), n = it.reduce((a, d) => a + (d.n || 0), 0);
+    document.querySelectorAll(".dd tbody tr").forEach(r => { const on = sel.has(r.dataset.id); r.classList.toggle("sl", on); r.querySelector(".sk").checked = on; });
+    const sa = $("#sa"); if (sa) { sa.checked = it.length > 0 && it.length === dias.length; sa.indeterminate = it.length > 0 && it.length < dias.length; }
+    box.hidden = !it.length;
+    box.innerHTML = it.length ? `<div><b>${brl(t)}</b><span class="lbl"> · ${it.length} dia${it.length > 1 ? "s" : ""} · ${n ? num(n) + " vendas · TM " + brl(t / n) : ""}</span></div><button class="btn o" id="sc">Limpar</button>` : "";
+    if (it.length) $("#sc").onclick = () => { sel.clear(); upd(); };
+  };
+  document.querySelectorAll(".dd tbody tr").forEach(r => r.onclick = e => { if (e.target.tagName !== "INPUT") sel.has(r.dataset.id) ? sel.delete(r.dataset.id) : sel.add(r.dataset.id); else e.target.checked ? sel.add(r.dataset.id) : sel.delete(r.dataset.id); upd(); });
+  if ($("#sa")) $("#sa").onchange = e => { sel = e.target.checked ? new Set(ids) : new Set(); upd(); };
+  upd();
+}
 const sd = v => v ? v.slice(8, 10) + "/" + v.slice(5, 7) : "";
 function insights() {
   const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), de = now.getDate();
@@ -219,12 +233,12 @@ function stats() {
   <div class="pad"><div class="kpis"><div class="card"><div class="lbl">Faturamento</div><div class="kv teal">${brl(cur.t)}</div>${dv === null ? "" : `<div class="lbl">${dv >= 0 ? "▲" : "▼"} ${Math.abs(dv).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs mês anterior</div>`}</div>
   <div class="card"><div class="lbl">Quantidade de vendas</div><div class="kv">${cur.n ? num(cur.n) : "—"}</div></div>
   <div class="card"><div class="lbl">Ticket médio</div><div class="kv">${cur.n ? brl(tm) : "—"}</div></div></div>
-  <div class="card full"><h3>Vendas por dia</h3>${dias.length ? `<table class="dd"><thead><tr><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>TM</th></tr></thead><tbody>${dias.map(d => {
+  <div class="card full"><h3>Vendas por dia</h3>${dias.length ? `<table class="dd"><thead><tr><th><input type="checkbox" id="sa" aria-label="Selecionar todos os dias"></th><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>TM</th></tr></thead><tbody>${dias.map(d => {
     const dt = new Date(+d.id.slice(0, 4), +d.id.slice(5, 7) - 1, +d.id.slice(8, 10));
-    return `<tr><td>${dt.toLocaleDateString("pt-BR", { day: "2-digit" })} <span class="lbl">${dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}</span></td><td>${brl(d.t)}</td><td>${d.n ? num(d.n) : "—"}</td><td>${d.n ? brl(d.t / d.n) : "—"}</td></tr>`;
-  }).join("")}</tbody><tfoot><tr><td>Total</td><td>${brl(cur.t)}</td><td>${cur.n ? num(cur.n) : "—"}</td><td>${cur.n ? brl(tm) : "—"}</td></tr></tfoot></table>` : `<p class="lbl">${loaded ? "Ainda não há vendas diárias neste mês. Elas chegam pela importação automática ou pelo menu (logo no canto superior esquerdo)." : "Carregando…"}</p>`}</div>
-</div></main>`;
-  wireNav(); renderTopExtras();
+    return `<tr data-id="${d.id}" class="${sel.has(d.id) ? "sl" : ""}"><td><input type="checkbox" class="sk" ${sel.has(d.id) ? "checked" : ""} aria-label="Somar este dia"></td><td>${dt.toLocaleDateString("pt-BR", { day: "2-digit" })} <span class="lbl">${dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}</span></td><td>${brl(d.t)}</td><td>${d.n ? num(d.n) : "—"}</td><td>${d.n ? brl(d.t / d.n) : "—"}</td></tr>`;
+  }).join("")}</tbody><tfoot><tr><td></td><td>Total</td><td>${brl(cur.t)}</td><td>${cur.n ? num(cur.n) : "—"}</td><td>${cur.n ? brl(tm) : "—"}</td></tr></tfoot></table>` : `<p class="lbl">${loaded ? "Ainda não há vendas diárias neste mês. Elas chegam pela importação automática ou pelo menu (logo no canto superior esquerdo)." : "Carregando…"}</p>`}</div>
+</div><div class="sum" id="sum" hidden></div></main>`;
+  wireNav(); renderTopExtras(); wireSum(dias);
   $("#pv").onclick = () => { mes = ms[i + 1]; stats(); };
   $("#nx").onclick = () => { mes = ms[i - 1]; stats(); };
 }

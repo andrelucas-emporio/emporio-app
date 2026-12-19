@@ -14,8 +14,27 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="r"></div>
+<div id="r"><div class="ld" style="padding:40px 20px;text-align:center;color:#9aa;font:16px system-ui,sans-serif">Carregando…</div></div>
 <div class="toast" id="t" role="status"></div>
+<script>
+(function(){
+  var erro="";
+  function falha(){
+    var r=document.getElementById("r");
+    if(!r||!r.querySelector(".ld"))return;
+    r.innerHTML='<div style="padding:32px 20px;text-align:center;color:#ccc;font:16px system-ui,sans-serif"><p>O app não conseguiu abrir.</p><p style="font-size:13px;color:#889">'+(erro||"Sem resposta. Verifique a internet.")+'</p><button id="lp" style="padding:12px 20px;font-size:16px;border:0;border-radius:4px;background:#00bfa5;color:#fff">Limpar e recarregar</button></div>';
+    document.getElementById("lp").onclick=function(){
+      var p=[];
+      if(window.caches)p.push(caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}));
+      if(navigator.serviceWorker)p.push(navigator.serviceWorker.getRegistrations().then(function(g){return Promise.all(g.map(function(x){return x.unregister()}))}));
+      Promise.all(p).catch(function(){}).then(function(){location.reload()});
+    };
+  }
+  addEventListener("error",function(e){erro=String(e.message||"");setTimeout(falha,300)});
+  addEventListener("unhandledrejection",function(e){erro=String((e.reason&&e.reason.message)||e.reason||"");});
+  setTimeout(falha,8000);
+})();
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

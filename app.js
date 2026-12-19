@@ -227,12 +227,28 @@ function stats() {
   const dias = cur.d.slice().sort((a, b) => b.id.localeCompare(a.id));
   const tm = cur.n ? cur.t / cur.n : 0;
   const ml = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-  const dv = prev && prev.t ? (cur.t / prev.t - 1) * 100 : null;
+  const mk = (k, o) => { const d = new Date(+k.slice(0, 4), +k.slice(5) - 1 + o, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  const now = new Date(), hoje = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+  const dimes = new Date(+mes.slice(0, 4), +mes.slice(5), 0).getDate();
+  let D = dimes;
+  if (mes === hoje.slice(0, 7)) { const u = dias.length ? dias[0].id : ""; D = u ? +u.slice(8) - (u === hoje ? 1 : 0) : 0; D = Math.min(Math.max(D, 0), dimes); }
+  const upto = k => { const d = V.filter(v => dkey(v.id) === k && +v.id.slice(8) <= D); return { t: d.reduce((a, x) => a + (+x.t || 0), 0), n: d.reduce((a, x) => a + (+x.n || 0), 0), c: d.length }; };
+  const cp = upto(mes), pm = upto(mk(mes, -1)), p3 = [-1, -2, -3].map(o => upto(mk(mes, o))).filter(x => x.t > 0);
+  const per = D >= dimes ? "mês inteiro" : `dias 1–${D}`;
+  const ab = (a, b) => b > 0 ? (a / b - 1) * 100 : null;
+  const pc = v => v === null ? "" : `${v >= 0 ? "▲" : "▼"} ${Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+  const cmpL = f => {
+    if (!D || !cp.c) return "";
+    const g = o => f === "t" ? o.t : f === "n" ? o.n : (o.n ? o.t / o.n : 0);
+    const a = g(cp), m1 = pm.c ? ab(a, g(pm)) : null, m3 = p3.length ? ab(a, p3.reduce((s2, o) => s2 + g(o), 0) / p3.length) : null;
+    return (m1 === null ? "" : `<div class="lbl cmp ${m1 >= 0 ? "up" : "dn"}">${pc(m1)} vs mês anterior</div>`) + (m3 === null ? "" : `<div class="lbl cmp ${m3 >= 0 ? "up" : "dn"}">${pc(m3)} vs média de ${p3.length} ${p3.length > 1 ? "meses" : "mês"}</div>`);
+  };
+  const perL = D ? `<div class="hint lbl">Comparação do mesmo período (${per}) nos meses anteriores.</div>` : "";
   R.innerHTML = `<main>${topbar(`<div><h1>Estatísticas</h1><div class="crumb">Empório &nbsp;›&nbsp; Vendas</div></div>`)}${nav("s")}
   <div class="mn"><button id="pv" aria-label="Mês anterior" ${i >= ms.length - 1 ? "disabled" : ""}>‹</button><b>${ml(mes)}</b><button id="nx" aria-label="Próximo mês" ${i <= 0 ? "disabled" : ""}>›</button></div>
-  <div class="pad"><div class="kpis"><div class="card"><div class="lbl">Faturamento</div><div class="kv teal">${brl(cur.t)}</div>${dv === null ? "" : `<div class="lbl">${dv >= 0 ? "▲" : "▼"} ${Math.abs(dv).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs mês anterior</div>`}</div>
-  <div class="card"><div class="lbl">Quantidade de vendas</div><div class="kv">${cur.n ? num(cur.n) : "—"}</div></div>
-  <div class="card"><div class="lbl">Ticket médio</div><div class="kv">${cur.n ? brl(tm) : "—"}</div></div></div>
+  <div class="pad"><div class="kpis"><div class="card"><div class="lbl">Faturamento</div><div class="kv teal">${brl(cur.t)}</div>${cmpL("t")}${perL}</div>
+  <div class="card"><div class="lbl">Quantidade de vendas</div><div class="kv">${cur.n ? num(cur.n) : "—"}</div>${cmpL("n")}</div>
+  <div class="card"><div class="lbl">Ticket médio</div><div class="kv">${cur.n ? brl(tm) : "—"}</div>${cmpL("tm")}</div></div>
   <div class="card full"><h3>Vendas por dia</h3>${dias.length ? `<table class="dd"><thead><tr><th><input type="checkbox" id="sa" aria-label="Selecionar todos os dias"></th><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>TM</th></tr></thead><tbody>${dias.map(d => {
     const dt = new Date(+d.id.slice(0, 4), +d.id.slice(5, 7) - 1, +d.id.slice(8, 10));
     return `<tr data-id="${d.id}" class="${sel.has(d.id) ? "sl" : ""}"><td><input type="checkbox" class="sk" ${sel.has(d.id) ? "checked" : ""} aria-label="Somar este dia"></td><td>${dt.toLocaleDateString("pt-BR", { day: "2-digit" })} <span class="lbl">${dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}</span></td><td>${brl(d.t)}</td><td>${d.n ? num(d.n) : "—"}</td><td>${d.n ? brl(d.t / d.n) : "—"}</td></tr>`;

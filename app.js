@@ -178,8 +178,8 @@ function monthsBack(n) {
   return out;
 }
 function statsView(p) {
-  const h = p.h || {}, f = p.f || {}, ms = monthsBack(12).map(m => ({ ...m, q: +h[m.k] || 0, v: +f[m.k] || 0 }));
-  if (!ms.some(m => h[m.k] !== undefined || f[m.k] !== undefined)) {
+  const h = p.h || {}, f = p.f || {}, hn = p.hn || {}, fn = p.fn || {}, ms = monthsBack(12).map(m => ({ ...m, q: (+h[m.k] || 0) + (+hn[m.k] || 0), v: (+f[m.k] || 0) + (+fn[m.k] || 0) }));
+  if (!ms.some(m => [h, f, hn, fn].some(o => o[m.k] !== undefined))) {
     return `<div class="pad"><div class="card full"><h3>Vendas mês a mês</h3><p class="lbl">Ainda não há vendas registradas para este produto. Elas aparecem aqui depois da primeira importação do relatório de vendas.</p></div></div>`;
   }
   const W = 640, H = 240, L = 56, Rr = 40, T = 14, B = 28, pw = W - L - Rr, ph = H - T - B, bw = pw / 12;
@@ -344,12 +344,13 @@ function plan(t, nm) {
   const defM = pm.getFullYear() + "-" + String(pm.getMonth() + 1).padStart(2, "0");
   dlg("Importar produtos",
     `<p>${esc(nm)}: <b>${it.length}</b> produtos no arquivo, <b>${nw.length}</b> novos e <b>${up.length}</b> já cadastrados.</p>` +
-    (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento do mês escolhido em cada produto. Preço e dados já cadastrados não mudam.</p><label>Mês das vendas <input type="month" id="om" value="${defM}"></label>`
+    (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento do mês escolhido em cada produto. Preço e dados já cadastrados não mudam.</p><label>Mês das vendas <input type="month" id="om" value="${defM}"></label><label><input type="checkbox" id="onx"> Histórico do Nex (anterior ao Hiper): soma com o que veio do Hiper</label>`
       : (hasE ? '<label><input type="checkbox" id="oe" checked> Atualizar o estoque com os valores do arquivo</label>' : "<p>O arquivo não tem coluna de estoque: o estoque atual será mantido.</p>") +
         `<label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
-    () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value }));
+    () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value, nex: !!$("#onx")?.checked }));
 }
-async function applyImport({ it, find, map, sales, gone, oe, rm, month }) {
+async function applyImport({ it, find, map, sales, gone, oe, rm, month, nex }) {
+  const hk = nex ? "hn" : "h", fk = nex ? "fn" : "f";
   if (sales && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
   const ops = [];
   it.forEach(o => {
@@ -358,13 +359,13 @@ async function applyImport({ it, find, map, sales, gone, oe, rm, month }) {
       if (!o.d) return;
       const frac = o.v !== undefined && o.v % 1 !== 0;
       const data = { c: o.c, d: o.d, p: o.p ?? 0, k: o.k ?? 0, g: o.g || "SEM CATEGORIA", u: o.u || (frac ? "Kg" : "Un"), e: o.e ?? 0, m: o.m ?? 0 };
-      if (sales && o.v !== undefined) data.h = { [month]: o.v };
-      if (sales && o.f !== undefined) data.f = { [month]: o.f };
+      if (sales && o.v !== undefined) data[hk] = { [month]: o.v };
+      if (sales && o.f !== undefined) data[fk] = { [month]: o.f };
       ops.push({ ref, data, merge: false });
     } else if (sales) {
       const data = {};
-      if (o.v !== undefined) data.h = { [month]: o.v };
-      if (o.f !== undefined) data.f = { [month]: o.f };
+      if (o.v !== undefined) data[hk] = { [month]: o.v };
+      if (o.f !== undefined) data[fk] = { [month]: o.f };
       if (Object.keys(data).length) ops.push({ ref: doc(db, "produtos", e.id), data, merge: true });
     } else {
       const data = {};

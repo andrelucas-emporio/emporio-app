@@ -1,0 +1,402 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  collection, doc, onSnapshot, updateDoc, writeBatch, increment
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import {
+  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+
+const app = initializeApp({
+  apiKey: "AIzaSyABiISNgG-M1zFl1AGn3DwCP7HfiaoAyu8",
+  authDomain: "emporio-app-e1783.firebaseapp.com",
+  projectId: "emporio-app-e1783",
+  storageBucket: "emporio-app-e1783.firebasestorage.app",
+  messagingSenderId: "785038410435",
+  appId: "1:785038410435:web:43983a0ca27bdfc8c75876"
+});
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+});
+const auth = getAuth(app);
+
+if ("serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+let installEvt = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; if (user) renderTopExtras(); });
+
+const $ = s => document.querySelector(s);
+const R = $("#r");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const brl = v => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const num = v => Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const pid = c => String(c).trim().replace(/\//g, "_");
+const toast = t => {
+  const e = $("#t"); e.textContent = t; e.className = "toast on";
+  clearTimeout(toast.h); toast.h = setTimeout(() => e.className = "toast", 3200);
+};
+
+let user = null, P = [], V = [], unsubs = [], mes = "", fromCache = true, loaded = false;
+let q = "", srt = { k: "d", a: 1 }, onlyLow = false, cat = "", tab = "d";
+const isLow = p => (p.e || 0) <= 0 || (p.e || 0) < (p.m || 0);
+
+/* ---------- login ---------- */
+onAuthStateChanged(auth, u => {
+  user = u;
+  unsubs.forEach(f => f()); unsubs = [];
+  P = []; V = []; loaded = false;
+  if (!u) { login(); return; }
+  unsubs.push(onSnapshot(collection(db, "produtos"), { includeMetadataChanges: true }, s => {
+    P = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    fromCache = s.metadata.fromCache; loaded = true; refresh();
+  }, e => toast("Erro de sincronização: " + e.message)));
+  unsubs.push(onSnapshot(collection(db, "vendas_dia"), s => {
+    V = s.docs.map(d => ({ id: d.id, ...d.data() })); refresh();
+  }, e => toast("Erro de sincronização: " + e.message)));
+  route();
+});
+
+function login() {
+  R.innerHTML = `<div class="lg"><form class="card lc" id="lf"><h2>Empório Gestão</h2><div class="lbl">Entre com o seu e-mail e senha</div>
+  <div class="fld"><label for="em">E-mail</label><input id="em" type="email" autocomplete="username" required></div>
+  <div class="fld"><label for="pw">Senha</label><input id="pw" type="password" autocomplete="current-password" required></div>
+  <button class="btn" id="en" style="width:100%;padding:12px">Entrar</button></form></div>`;
+  $("#lf").onsubmit = async e => {
+    e.preventDefault();
+    const b = $("#en"); b.disabled = true;
+    try { await signInWithEmailAndPassword(auth, $("#em").value.trim(), $("#pw").value); }
+    catch (x) {
+      b.disabled = false;
+      toast(["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"].includes(x.code)
+        ? "E-mail ou senha incorretos." : "Não foi possível entrar. Verifique a internet e tente de novo.");
+    }
+  };
+}
+
+/* ---------- lista ---------- */
+function nav(a) {
+  return `<div class="tabs main" role="tablist"><button role="tab" data-n="" class="${a === "p" ? "on" : ""}">Produtos</button><button role="tab" data-n="estatisticas" class="${a === "s" ? "on" : ""}">Estatísticas</button></div>`;
+}
+function wireNav() {
+  document.querySelectorAll(".tabs.main button").forEach(b => b.onclick = () => location.hash = b.dataset.n);
+}
+function topbar(inner) {
+  return `<div class="top">${inner}<div class="tx" id="tx"></div></div>`;
+}
+function renderTopExtras() {
+  const t = $("#tx"); if (!t) return;
+  t.innerHTML = `<span class="chip ${fromCache && !navigator.onLine ? "off" : ""}" id="sy">${navigator.onLine ? (fromCache && !loaded ? "Conectando…" : "Sincronizado") : "Offline"}</span>` +
+    (installEvt ? `<button class="imp" id="ins">Instalar app</button>` : "") +
+    `<button class="imp" id="so">Sair</button>`;
+  $("#so").onclick = () => signOut(auth);
+  if ($("#ins")) $("#ins").onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; renderTopExtras(); };
+}
+addEventListener("online", () => renderTopExtras());
+addEventListener("offline", () => renderTopExtras());
+
+function list() {
+  R.innerHTML = `<main>${topbar(`<div><h1>Lista de Produtos</h1><div class="crumb">Empório</div></div>
+  <div class="search"><input id="q" placeholder="Buscar por código ou descrição" aria-label="Buscar por código ou descrição" autocomplete="off"></div>
+  <button class="imp" id="imp">Importar CSV</button><input type="file" id="fl" accept=".csv,text/csv,text/plain" hidden>`)}
+  ${nav("p")}<div class="cats" id="cats" role="tablist" aria-label="Filtrar por categoria"></div>
+  <div class="tb"><label><input type="checkbox" id="lw"> Estoque baixo</label><label>Ordenar <select id="so2"><option value="d">Descrição</option><option value="c">Código</option><option value="p">Preço</option><option value="e">Estoque</option><option value="m">Mínimo</option></select></label><span class="lbl" id="cnt"></span></div>
+  <div class="wrap"><table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table></div></main>`;
+  $("#q").value = q; $("#lw").checked = onlyLow; $("#so2").value = srt.k;
+  $("#q").oninput = e => { q = e.target.value; rows(); };
+  $("#lw").onchange = e => { onlyLow = e.target.checked; rows(); };
+  $("#so2").onchange = e => { srt = { k: e.target.value, a: 1 }; rows(); };
+  $("#imp").onclick = () => $("#fl").click();
+  $("#fl").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readCsv(f); };
+  wireNav(); rows(); renderTopExtras();
+}
+
+function rows() {
+  const cats = [...new Set(P.map(p => p.g).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  $("#cats").innerHTML = [""].concat(cats).map(g => {
+    const n = g ? P.filter(p => p.g === g).length : P.length;
+    return `<button role="tab" data-g="${esc(g)}" class="${cat === g ? "on" : ""}">${esc(g || "Todas")} <span>${n}</span></button>`;
+  }).join("");
+  document.querySelectorAll("#cats button").forEach(b => b.onclick = () => { cat = b.dataset.g; rows(); });
+
+  const cols = [["c", "Código"], ["d", "Descrição"], ["p", "Preço"], ["e", "Estoque atual"], ["m", "Estoque mínimo"]];
+  $("#h").innerHTML = cols.map(c => `<th tabindex="0" data-k="${c[0]}">${c[1]}<span class="ar">${srt.k === c[0] ? (srt.a > 0 ? "▲" : "▼") : "↕"}</span></th>`).join("") + "<th>Estoque baixo</th>";
+  document.querySelectorAll("#h th[data-k]").forEach(h => {
+    const f = () => { const k = h.dataset.k; srt = srt.k === k ? { k, a: -srt.a } : { k, a: 1 }; $("#so2").value = srt.k; rows(); };
+    h.onclick = f; h.onkeydown = e => { if (e.key === "Enter") f(); };
+  });
+
+  const t = q.trim().toLowerCase();
+  const a = P.filter(p => (!t || String(p.c).toLowerCase().includes(t) || String(p.d).toLowerCase().includes(t)) && (!onlyLow || isLow(p)) && (!cat || p.g === cat));
+  a.sort((x, y) => {
+    const u = x[srt.k] ?? "", v = y[srt.k] ?? "";
+    return (typeof u === "number" && typeof v === "number" ? u - v : String(u).localeCompare(String(v), "pt-BR", { numeric: true })) * srt.a;
+  });
+  $("#cnt").textContent = `${a.length} produto(s)`;
+  $("#b").innerHTML = a.length ? a.map(p => {
+    const l = isLow(p);
+    return `<tr data-id="${esc(p.id)}"><td class="c" data-l="Cód.">${esc(p.c)}</td><td class="dsc">${esc(p.d)}</td><td class="c" data-l="Preço">${brl(p.p)}</td><td data-l="Estoque">${num(p.e)} ${esc(p.u || "")}</td><td data-l="Mín.">${num(p.m)}</td><td class="${l ? "sim" : "nao"}"><span class="dot"></span>${l ? "Baixo" : "Ok"}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="empty">${loaded ? (P.length ? "Nenhum produto encontrado. Tente outro código ou descrição." : "Ainda não há produtos. Toque em Importar CSV para cadastrar.") : "Carregando produtos…"}</td></tr>`;
+  document.querySelectorAll("#b tr[data-id]").forEach(r => r.onclick = () => { tab = "d"; location.hash = "p-" + encodeURIComponent(r.dataset.id); });
+}
+
+/* ---------- estatísticas (vendas do dia a dia) ---------- */
+const dkey = id => id.slice(0, 7);
+function stats() {
+  const ms = [...new Set(V.map(v => dkey(v.id)).concat(new Date().toISOString().slice(0, 7)))].sort().reverse();
+  if (!mes || !ms.includes(mes)) mes = ms[0];
+  const sum = k => { const d = V.filter(v => dkey(v.id) === k); return { d, t: d.reduce((a, x) => a + (+x.t || 0), 0), n: d.reduce((a, x) => a + (+x.n || 0), 0) }; };
+  const cur = sum(mes), i = ms.indexOf(mes), prev = ms[i + 1] ? sum(ms[i + 1]) : null;
+  const dias = cur.d.slice().sort((a, b) => b.id.localeCompare(a.id));
+  const tm = cur.n ? cur.t / cur.n : 0;
+  const ml = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const dv = prev && prev.t ? (cur.t / prev.t - 1) * 100 : null;
+  R.innerHTML = `<main>${topbar(`<div><h1>Estatísticas</h1><div class="crumb">Empório &nbsp;›&nbsp; Vendas</div></div>`)}${nav("s")}
+  <div class="mn"><button id="pv" aria-label="Mês anterior" ${i >= ms.length - 1 ? "disabled" : ""}>‹</button><b>${ml(mes)}</b><button id="nx" aria-label="Próximo mês" ${i <= 0 ? "disabled" : ""}>›</button></div>
+  <div class="pad"><div class="kpis"><div class="card"><div class="lbl">Faturamento</div><div class="kv teal">${brl(cur.t)}</div>${dv === null ? "" : `<div class="lbl">${dv >= 0 ? "▲" : "▼"} ${Math.abs(dv).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs mês anterior</div>`}</div>
+  <div class="card"><div class="lbl">Quantidade de vendas</div><div class="kv">${cur.n ? num(cur.n) : "—"}</div></div>
+  <div class="card"><div class="lbl">Ticket médio</div><div class="kv">${cur.n ? brl(tm) : "—"}</div></div></div>
+  <div class="card full"><h3>Vendas por dia</h3>${dias.length ? `<table class="dd"><thead><tr><th>Dia</th><th>Faturamento</th><th>Vendas</th><th>TM</th></tr></thead><tbody>${dias.map(d => {
+    const dt = new Date(+d.id.slice(0, 4), +d.id.slice(5, 7) - 1, +d.id.slice(8, 10));
+    return `<tr><td>${dt.toLocaleDateString("pt-BR", { day: "2-digit" })} <span class="lbl">${dt.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")}</span></td><td>${brl(d.t)}</td><td>${d.n ? num(d.n) : "—"}</td><td>${d.n ? brl(d.t / d.n) : "—"}</td></tr>`;
+  }).join("")}</tbody><tfoot><tr><td>Total</td><td>${brl(cur.t)}</td><td>${cur.n ? num(cur.n) : "—"}</td><td>${cur.n ? brl(tm) : "—"}</td></tr></tfoot></table>` : `<p class="lbl">${loaded ? "Ainda não há vendas diárias neste mês. Elas chegam pela importação automática ou pelo botão abaixo." : "Carregando…"}</p>`}</div>
+  <div class="card full"><button class="btn o" id="id">Importar vendas diárias (CSV)</button><input type="file" id="fd" accept=".csv,text/csv,text/plain" hidden><div class="hint lbl">Colunas: Data e Valor total (opcional: Número de vendas).</div></div></div></main>`;
+  wireNav(); renderTopExtras();
+  $("#pv").onclick = () => { mes = ms[i + 1]; stats(); };
+  $("#nx").onclick = () => { mes = ms[i - 1]; stats(); };
+  $("#id").onclick = () => $("#fd").click();
+  $("#fd").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) readCsv(f, true); };
+}
+
+/* ---------- produto ---------- */
+function monthsBack(n) {
+  const out = [], now = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    out.push({ k: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), l: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""), y: d.getFullYear() });
+  }
+  return out;
+}
+function statsView(p) {
+  const h = p.h || {}, f = p.f || {}, ms = monthsBack(12).map(m => ({ ...m, q: +h[m.k] || 0, v: +f[m.k] || 0 }));
+  if (!ms.some(m => h[m.k] !== undefined || f[m.k] !== undefined)) {
+    return `<div class="pad"><div class="card full"><h3>Vendas mês a mês</h3><p class="lbl">Ainda não há vendas registradas para este produto. Elas aparecem aqui depois da primeira importação do relatório de vendas.</p></div></div>`;
+  }
+  const W = 640, H = 240, L = 56, Rr = 40, T = 14, B = 28, pw = W - L - Rr, ph = H - T - B, bw = pw / 12;
+  const mv = Math.max(...ms.map(m => m.v)) || 1, mq = Math.max(...ms.map(m => m.q)) || 1;
+  let s = "";
+  for (let i = 0; i <= 4; i++) {
+    const y = T + ph - ph * i / 4;
+    s += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 6}" y="${y + 4}" text-anchor="end">${brl(mv * i / 4).replace(",00", "")}</text><text x="${W - Rr + 6}" y="${y + 4}">${num(Math.round(mq * i / 4 * 10) / 10)}</text>`;
+  }
+  ms.forEach((m, i) => {
+    const x0 = L + i * bw + bw * .15, w = bw * .34, h1 = ph * m.v / mv, h2 = ph * m.q / mq;
+    s += `<rect x="${x0}" y="${T + ph - h1}" width="${w}" height="${h1}" fill="var(--teal)"><title>${m.l}/${m.y}: ${brl(m.v)}</title></rect><rect x="${x0 + w + 2}" y="${T + ph - h2}" width="${w}" height="${h2}" fill="var(--bar2)"><title>${m.l}/${m.y}: ${num(m.q)} ${esc(p.u || "")}</title></rect><text x="${L + i * bw + bw / 2}" y="${H - 8}" text-anchor="middle">${m.l}</text>`;
+  });
+  const tq = ms.reduce((a, m) => a + m.q, 0), tv = ms.reduce((a, m) => a + m.v, 0), u = esc(p.u || "");
+  return `<div class="pad"><div class="card"><h3>Gráfico de vendas</h3><div class="lbl">vendas e faturamento mês a mês</div><div class="leg"><span><i style="background:var(--teal)"></i>Faturamento</span><span><i style="background:var(--bar2)"></i>Quantidade (${u})</span></div><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Vendas e faturamento mês a mês">${s}</svg></div>
+  <div class="card"><h3>Vendas mês a mês</h3><table class="mm"><thead><tr><th>Mês</th><th>Qtd.</th><th>Faturamento</th></tr></thead><tbody>${ms.slice().reverse().map(m => `<tr><td>${m.l}/${String(m.y).slice(2)}</td><td>${num(m.q)} ${u}</td><td>${brl(m.v)}</td></tr>`).join("")}</tbody></table><div class="lbl" style="margin-top:10px">12 meses: <b>${num(Math.round(tq * 1000) / 1000)} ${u}</b> · <b>${brl(tv)}</b></div></div></div>`;
+}
+
+function detail(id) {
+  const p = P.find(x => x.id === id);
+  if (!p) { R.innerHTML = `<main>${topbar(`<div><h1><a class="back" id="bk" role="button" tabindex="0">←</a>Produto</h1></div>`)}<div class="pad"><div class="card full lbl">${loaded ? "Produto não encontrado." : "Carregando…"}</div></div></main>`; wireBack(); renderTopExtras(); return; }
+  const step = p.u === "Kg" ? "0.001" : "1";
+  let body;
+  if (tab === "s") body = statsView(p);
+  else body = `<div class="pad"><div class="card"><div class="g2"><div><div class="lbl">Descrição</div><div class="val">${esc(p.d)}</div></div><div><div class="lbl">Código</div><div class="val">${esc(p.c)}</div></div></div><div class="lbl">Categoria</div><div class="val" style="margin-bottom:0">${esc(p.g || "—")}</div></div>
+  <div class="card acc"><div class="lbl">Preço</div><div class="val teal">${brl(p.p)}</div><div class="lbl">Preço de custo</div><div class="val" style="margin-bottom:0">${brl(p.k)}</div></div>
+  <div class="card full"><div class="g3"><div><div class="lbl">Estoque mínimo</div><div class="val" style="margin-bottom:0" id="vm">${num(p.m)}</div></div><div><div class="lbl">Estoque atual</div><div class="val" style="margin-bottom:0" id="ve">${num(p.e)}</div></div><div><div class="lbl">Unidade de medida</div><div class="val" style="margin-bottom:0">${esc(p.u || "Un")}</div></div></div></div>
+  <div class="card full"><h3>Ajustar estoque</h3><div class="adj"><button class="btn o" id="mn" aria-label="Diminuir">−</button><input type="number" id="qt" step="${step}" value="1" aria-label="Quantidade"><button class="btn o" id="pl" aria-label="Aumentar">+</button><select id="mt" aria-label="Motivo"><option>Compra</option><option>Contagem</option><option>Perda</option><option>Devolução de cliente</option></select><button class="btn" id="ok">Aplicar ajuste</button></div>
+  <div class="hint lbl">Contagem: informe quanto existe agora. Perda diminui o estoque.</div>
+  <div class="adj" style="margin-top:14px"><label class="lbl" for="mi">Estoque mínimo</label><input type="number" id="mi" step="${step}" min="0" value="${p.m || 0}"><button class="btn o" id="sm">Salvar mínimo</button></div>
+  <ul class="hist" id="hs"></ul></div></div>`;
+  R.innerHTML = `<main>${topbar(`<div><h1><a class="back" id="bk" role="button" tabindex="0" aria-label="Voltar">←</a>${esc(p.d)}</h1><div class="crumb">Empório &nbsp;›&nbsp; <a id="cl">Lista de Produtos</a> &nbsp;›&nbsp; ${esc(p.d)}</div></div>`)}
+  <div class="tabs" role="tablist"><button role="tab" data-t="d" class="${tab === "d" ? "on" : ""}">Detalhes do produto</button><button role="tab" data-t="s" class="${tab === "s" ? "on" : ""}">Estatísticas</button></div>${body}</main>`;
+  wireBack(); renderTopExtras();
+  $("#cl").onclick = () => location.hash = "";
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { tab = b.dataset.t; detail(id); });
+  if (tab === "d") {
+    hist(p);
+    const qt = $("#qt");
+    $("#mn").onclick = () => qt.value = Math.round((+qt.value - 1) * 1000) / 1000;
+    $("#pl").onclick = () => qt.value = Math.round((+qt.value + 1) * 1000) / 1000;
+    $("#ok").onclick = () => adjust(p.id);
+    $("#sm").onclick = () => {
+      const v = +$("#mi").value;
+      if (isNaN(v) || v < 0) return toast("Informe um estoque mínimo válido.");
+      updateDoc(doc(db, "produtos", p.id), { m: v }).catch(e => toast("Erro ao salvar: " + e.message));
+      toast("Estoque mínimo salvo");
+    };
+  }
+}
+function hist(p) {
+  const h = $("#hs"); if (!h) return;
+  h.innerHTML = (p.mv || []).slice(0, 5).map(m => `<li><span>${new Date(m.t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${esc(m.r)}</span><b class="${m.q > 0 ? "pos" : "neg"}">${m.q > 0 ? "+" : ""}${num(m.q)}</b></li>`).join("");
+}
+function wireBack() {
+  const b = $("#bk"); if (!b) return;
+  b.onclick = () => location.hash = ""; b.onkeydown = e => { if (e.key === "Enter") location.hash = ""; };
+}
+function adjust(id) {
+  const p = P.find(x => x.id === id); if (!p) return;
+  const v = +$("#qt").value, r = $("#mt").value;
+  if (!v) return toast("Informe uma quantidade diferente de zero.");
+  let d = r === "Contagem" ? v - (p.e || 0) : r === "Perda" ? -Math.abs(v) : Math.abs(v);
+  d = Math.round(d * 1000) / 1000;
+  if (!d) return toast("O estoque já está com essa quantidade.");
+  const mv = [{ t: Date.now(), q: d, r }, ...(p.mv || [])].slice(0, 20);
+  updateDoc(doc(db, "produtos", id), { e: increment(d), mv }).catch(e => toast("Erro ao salvar: " + e.message));
+  toast("Estoque atualizado");
+}
+
+/* ---------- importar CSV ---------- */
+const nh = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+function pn(s) {
+  s = String(s ?? "").replace(/[^\d,.\-]/g, ""); if (!s) return NaN;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  return parseFloat(s);
+}
+function parseCsv(t, d) {
+  const r = []; let row = [], f = "", inq = false;
+  t = t.replace(/^\uFEFF/, "");
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (inq) { if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else inq = false; } else f += ch; }
+    else if (ch === '"') inq = true;
+    else if (ch === d) { row.push(f); f = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && t[i + 1] === "\n") i++; row.push(f); f = ""; if (row.some(x => x.trim())) r.push(row); row = []; }
+    else f += ch;
+  }
+  row.push(f); if (row.some(x => x.trim())) r.push(row);
+  return r;
+}
+function dlg(title, html, ok) {
+  const m = document.createElement("div"); m.className = "mdl";
+  m.innerHTML = `<div class="mb" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${html}<div class="row">${ok ? '<button class="btn o" id="mc">Cancelar</button><button class="btn" id="mo">Importar</button>' : '<button class="btn" id="mc">Fechar</button>'}</div></div>`;
+  document.body.appendChild(m);
+  const cl = () => m.remove();
+  m.querySelector("#mc").onclick = cl;
+  if (ok) m.querySelector("#mo").onclick = () => { ok(); cl(); };
+  m.onclick = e => { if (e.target === m) cl(); };
+  (m.querySelector("#mo") || m.querySelector("#mc")).focus();
+}
+function readCsv(f, daily) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const b = fr.result; let t;
+    try { t = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch (x) { t = new TextDecoder("windows-1252").decode(b); }
+    daily ? planDaily(t, f.name) : plan(t, f.name);
+  };
+  fr.readAsArrayBuffer(f);
+}
+function pdate(s) {
+  s = String(s || "").trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : "";
+}
+function planDaily(t, nm) {
+  const l = t.split(/\r?\n/)[0];
+  const d = [";", ",", "\t"].sort((a, b) => l.split(b).length - l.split(a).length)[0];
+  const rs = parseCsv(t, d), hd = (rs[0] || []).map(nh);
+  const ci = hd.findIndex(h => /^data|^dia/.test(h)), vi = hd.findIndex(h => /valor|total|faturamento/.test(h)), ni = hd.findIndex(h => /numero|^qtd|vendas$/.test(h) && !/valor|total/.test(h));
+  if (ci < 0 || vi < 0) return dlg("Colunas não encontradas", `<p>Preciso das colunas Data e Valor total. Colunas do arquivo: ${esc((rs[0] || []).join(", "))}.</p>`);
+  const it = rs.slice(1).map(r => ({ id: pdate(r[ci]), t: pn(r[vi]), n: ni >= 0 ? pn(r[ni]) : NaN })).filter(o => o.id && !isNaN(o.t));
+  if (!it.length) return dlg("Arquivo vazio", "<p>Não encontrei linhas com data e valor válidos.</p>");
+  dlg("Importar vendas diárias", `<p>${esc(nm)}: <b>${it.length}</b> dias, total <b>${brl(it.reduce((a, o) => a + o.t, 0))}</b>. Dias que já existem serão atualizados.</p>`, async () => {
+    try {
+      for (let i = 0; i < it.length; i += 400) {
+        const b = writeBatch(db);
+        it.slice(i, i + 400).forEach(o => b.set(doc(db, "vendas_dia", o.id), isNaN(o.n) ? { t: o.t } : { t: o.t, n: o.n }, { merge: true }));
+        await b.commit();
+      }
+      toast("Vendas diárias importadas");
+    } catch (e) { toast("Erro na importação: " + e.message); }
+  });
+}
+function plan(t, nm) {
+  const l = t.split(/\r?\n/)[0];
+  const d = [";", ",", "\t"].sort((a, b) => l.split(b).length - l.split(a).length)[0];
+  const rs = parseCsv(t, d);
+  if (rs.length < 2) return dlg("Arquivo vazio", "<p>Não encontrei produtos. Confira se o arquivo tem o cabeçalho e ao menos uma linha.</p>");
+  const rx = [["m", /minim/], ["k", /custo/], ["v", /quantidade vendida|qtd.* vendid|qtde.* vendid|vendid.*qtd/], ["f", /valor total|faturamento|total vendido/], ["e", /estoque|saldo|^quantidade$|^qtd/], ["c", /codigo|^cod|sku|^ean|barras|referencia/], ["d", /descri|nome|produto/], ["g", /categ|grupo|depart|secao/], ["u", /unid|medida|^un$/], ["p", /preco|valor/]];
+  const map = {};
+  rs[0].map(nh).forEach((h, i) => { for (const [k, re] of rx) { if (re.test(h) && map[k] === undefined) { map[k] = i; break; } } });
+  if (map.c === undefined || map.d === undefined) {
+    return dlg("Colunas não encontradas", `<p>Preciso de ao menos as colunas Código e Descrição (ou Produto). Colunas do arquivo: ${esc(rs[0].join(", "))}.</p><p>Opcionais: Preço, Custo, Categoria, Unidade, Estoque, Estoque mínimo e, para vendas, Quantidade vendida e Valor total vendido.</p>`);
+  }
+  const sales = map.v !== undefined || map.f !== undefined;
+  const ex = new Map(P.map(p => [String(p.c), p])), seen = new Set(), it = [];
+  rs.slice(1).forEach(r => {
+    const c = (r[map.c] || "").trim(); if (!c || seen.has(c)) return; seen.add(c);
+    const o = { c, d: (r[map.d] || "").trim() };
+    for (const k of ["p", "k", "e", "m", "v", "f"]) if (map[k] !== undefined) { const v = pn(r[map[k]]); if (!isNaN(v)) o[k] = v; }
+    for (const k of ["g", "u"]) if (map[k] !== undefined) { const v = (r[map[k]] || "").trim(); if (v) o[k] = k === "u" ? v.replace(/^un.*$/i, "Un").replace(/^kg.*$/i, "Kg") : v.toUpperCase(); }
+    it.push(o);
+  });
+  const nw = it.filter(o => !ex.has(o.c) && o.d), up = it.filter(o => ex.has(o.c));
+  const gone = P.filter(p => !seen.has(String(p.c)));
+  const hasE = map.e !== undefined && !sales;
+  const now = new Date(), pm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const defM = pm.getFullYear() + "-" + String(pm.getMonth() + 1).padStart(2, "0");
+  dlg("Importar produtos",
+    `<p>${esc(nm)}: <b>${it.length}</b> produtos no arquivo, <b>${nw.length}</b> novos e <b>${up.length}</b> já cadastrados.</p>` +
+    (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento do mês escolhido em cada produto. Preço e dados já cadastrados não mudam.</p><label>Mês das vendas <input type="month" id="om" value="${defM}"></label>`
+      : (hasE ? '<label><input type="checkbox" id="oe" checked> Atualizar o estoque com os valores do arquivo</label>' : "<p>O arquivo não tem coluna de estoque: o estoque atual será mantido.</p>") +
+        `<label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
+    () => applyImport({ it, ex, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value }));
+}
+async function applyImport({ it, ex, map, sales, gone, oe, rm, month }) {
+  if (sales && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
+  const ops = [];
+  it.forEach(o => {
+    const e = ex.get(o.c), ref = doc(db, "produtos", pid(o.c));
+    if (!e) {
+      if (!o.d) return;
+      const frac = o.v !== undefined && o.v % 1 !== 0;
+      const data = { c: o.c, d: o.d, p: o.p ?? 0, k: o.k ?? 0, g: o.g || "SEM CATEGORIA", u: o.u || (frac ? "Kg" : "Un"), e: o.e ?? 0, m: o.m ?? 0 };
+      if (sales && o.v !== undefined) data.h = { [month]: o.v };
+      if (sales && o.f !== undefined) data.f = { [month]: o.f };
+      ops.push({ ref, data, merge: false });
+    } else if (sales) {
+      const data = {};
+      if (o.v !== undefined) data.h = { [month]: o.v };
+      if (o.f !== undefined) data.f = { [month]: o.f };
+      if (Object.keys(data).length) ops.push({ ref: doc(db, "produtos", e.id), data, merge: true });
+    } else {
+      const data = {};
+      for (const k of ["d", "p", "k", "g", "u", "m"]) if (o[k] !== undefined && o[k] !== "") data[k] = o[k];
+      if (oe && o.e !== undefined) data.e = o.e;
+      if (Object.keys(data).length) ops.push({ ref: doc(db, "produtos", e.id), data, merge: true });
+    }
+  });
+  if (rm) gone.forEach(p => ops.push({ ref: doc(db, "produtos", p.id), del: true }));
+  toast("Importando " + ops.length + " alterações…");
+  try {
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(db);
+      ops.slice(i, i + 400).forEach(o => o.del ? b.delete(o.ref) : b.set(o.ref, o.data, { merge: o.merge }));
+      await b.commit();
+    }
+    toast("Importação concluída");
+  } catch (e) { toast("Erro na importação: " + e.message); }
+}
+
+/* ---------- rotas ---------- */
+function route() {
+  if (!user) return;
+  window.scrollTo(0, 0);
+  const h = location.hash.slice(1);
+  if (h.startsWith("p-")) detail(decodeURIComponent(h.slice(2))); else if (h === "estatisticas") stats(); else list();
+}
+function refresh() {
+  if (!user) return;
+  const h = location.hash.slice(1);
+  if (h === "estatisticas") { stats(); return; }
+  if (!h.startsWith("p-")) { if ($("#b")) rows(); else list(); return; }
+  const id = decodeURIComponent(h.slice(2)), p = P.find(x => x.id === id);
+  if (!p || !$("#ve") && tab === "d" || tab === "s") { if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) detail(id); return; }
+  $("#ve").textContent = num(p.e); $("#vm").textContent = num(p.m); hist(p);
+  const sy = $("#sy"); if (sy) renderTopExtras();
+}
+addEventListener("hashchange", route);

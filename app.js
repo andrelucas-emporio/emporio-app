@@ -104,7 +104,7 @@ function closeMenu() { const m = $("#mnu"); if (m) m.remove(); }
 function openMenu() {
   if ($("#mnu")) return closeMenu();
   const m = document.createElement("div"); m.id = "mnu"; m.className = "mnu"; m.setAttribute("role", "menu");
-  m.innerHTML = `<div class="mh"><span class="lg">${LOGO}</span><div><b>Empório Coisas da Roça</b><div class="lbl">${esc(user && user.email || "")}</div></div></div>
+  m.innerHTML = `<div class="mh"><span class="lgo">${LOGO}</span><div><b>Empório Coisas da Roça</b><div class="lbl">${esc(user && user.email || "")}</div></div></div>
   <button role="menuitem" id="m1">Importar produtos (CSV)</button><button role="menuitem" id="m2">Importar vendas diárias (CSV)</button>
   ${installEvt ? `<button role="menuitem" id="m3">Instalar app</button>` : ""}<button role="menuitem" id="m4" class="dg">Sair</button>`;
   document.body.appendChild(m);

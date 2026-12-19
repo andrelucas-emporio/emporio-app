@@ -94,45 +94,36 @@ function nav(a) {
 }
 /* ---------- avisos / sugestões ---------- */
 let avf = "";
+const sd = v => v ? v.slice(8, 10) + "/" + v.slice(5, 7) : "";
 function insights() {
-  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), de = now.getDate(), dim = new Date(y, mo + 1, 0).getDate();
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), de = now.getDate();
   const key = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
   const cur = key(now), pv = [1, 2, 3].map(i => { const d = new Date(y, mo - i, 1); return { k: key(d), n: new Date(y, mo - i + 1, 0).getDate() }; });
   const q = (p, k) => (+(p.h || {})[k] || 0) + (+(p.hn || {})[k] || 0), fv = (p, k) => (+(p.f || {})[k] || 0) + (+(p.fn || {})[k] || 0);
-  const out = [], cg = new Map(), fr = x => x.u === "Kg" ? Math.ceil(x.v * 2) / 2 : Math.ceil(x.v);
+  const out = [], cg = new Map(), dias = pv.reduce((a, m) => a + m.n, 0);
   P.forEach(p => {
-    const qs = pv.map(m => q(p, m.k)), sum = qs.reduce((a, b) => a + b, 0), base = sum / pv.reduce((a, m) => a + m.n, 0), qc = q(p, cur), rc = qc / de;
-    const gg = p.g || "SEM CATEGORIA"; const c = cg.get(gg) || { b: 0, c: 0 }; c.b += pv.reduce((a, m) => a + fv(p, m.k), 0) / pv.reduce((a, m) => a + m.n, 0); c.c += fv(p, cur) / de; cg.set(gg, c);
-    const rate = de >= 7 ? (base ? 0.5 * rc + 0.5 * base : rc) : base, e = +p.e || 0, u = p.u === "Kg" ? "kg" : "un", cov = rate > 0 ? e / rate : Infinity;
-    const base1 = { id: p.id, d: p.d, g: gg };
-    if (rate * 30 >= 3 && cov < 15) {
-      const need = fr({ v: rate * 15 - e, u: p.u }), cost = need * (+p.k || 0);
-      out.push({ ...base1, t: "c", s: e <= 0 ? 0 : cov < 7 ? 1 : 2, h: e <= 0 ? "Em falta" : `Estoque para ${Math.max(1, Math.floor(cov))} dia${Math.floor(cov) === 1 ? "" : "s"}`, x: `Vende cerca de ${num(Math.round(rate * 30 * 10) / 10)} ${u}/mês e tem ${num(e)} ${u}. Sugestão: comprar ${num(need)} ${u} para cobrir 15 dias${cost ? ` (~${brl(cost)} de custo)` : ""}.`, need, cost });
-    }
-    const act = qs.filter(x => x > 0).length;
-    if (de >= 7 && qc >= 5 && act >= 2 && base * 30 >= 3 && rc >= base * 1.3) {
-      const pc = Math.round((rc / base - 1) * 100);
-      out.push({ ...base1, t: "a", s: cov < 15 ? 1 : 2, h: `Vendendo ${pc}% acima da média`, x: `${num(Math.round(rc * 30 * 10) / 10)} ${u}/mês neste ritmo, contra ${num(Math.round(base * 30 * 10) / 10)} ${u}/mês nos últimos 3 meses. ${e <= 0 ? "Está em falta: " : `Estoque cobre ${isFinite(cov) ? Math.floor(cov) : "—"} dias. `}Não deixe faltar.` });
-    }
-    if (de >= 10 && base * 30 >= 6 && act >= 2 && rc <= base * 0.5) {
-      out.push({ ...base1, t: "q", s: 3, h: `Vendas caíram ${Math.round((1 - rc / base) * 100)}%`, x: `${num(Math.round(rc * 30 * 10) / 10)} ${u}/mês neste ritmo, contra ${num(Math.round(base * 30 * 10) / 10)} ${u}/mês nos últimos 3 meses.` });
-    }
-    const sold12 = monthsBack(12).some(m => q(p, m.k) > 0);
-    if (e > 0 && sold12 && sum === 0 && qc === 0 && (+p.k || 0) * e >= 50) {
-      out.push({ ...base1, t: "p", s: 4, h: "Parado há mais de 3 meses", x: `${num(e)} ${u} em estoque sem venda desde antes de ${new Date(y, mo - 3, 1).toLocaleDateString("pt-BR", { month: "long" })}. Dinheiro parado: ~${brl(e * (+p.k || 0))} de custo.` });
-    }
+    const gg = p.g || "SEM CATEGORIA", u = p.u === "Kg" ? "kg" : "un", un = n => `${num(Math.round(n * 10) / 10)} ${u}`;
+    const c = cg.get(gg) || { b: 0, c: 0 }; c.b += pv.reduce((a, m) => a + fv(p, m.k), 0) / dias; c.c += fv(p, cur) / de; cg.set(gg, c);
+    const s7 = p.s7, s7a = p.s7a; if (!s7) return;
+    const base = pv.reduce((a, m) => a + q(p, m.k), 0) / dias * 7, act = pv.filter(m => q(p, m.k) > 0).length, w = +s7.q || 0, wa = s7a ? +s7a.q || 0 : null;
+    const b1 = { id: p.id, d: p.d, g: gg, w, f: +s7.f || 0 };
+    const tr = wa === null ? "" : wa > 0 ? ` (semana anterior: ${un(wa)})` : " (semana anterior: nenhuma)";
+    const alta = act >= 2 && base >= 2 && w >= 5 && w >= base * 1.5;
+    if (!alta && w > 0 && (w >= 5 || b1.f >= 100)) out.push({ ...b1, t: "d", s: 3, h: `Vendeu ${un(w)} nos últimos 7 dias`, x: `${brl(b1.f)} em vendas${tr}.` });
+    if (alta) out.push({ ...b1, t: "a", s: 1, h: `Vendeu ${un(w)} nos últimos 7 dias`, x: `Bem acima do normal: nos últimos 3 meses a média é ${un(base)} por semana. Não deixe faltar.` });
+    if (act >= 2 && base >= 5 && w <= base * 0.4 && w > 0) out.push({ ...b1, t: "q", s: 3, h: `Vendeu só ${un(w)} nos últimos 7 dias`, x: `A média dos últimos 3 meses é ${un(base)} por semana.` });
+    if (act >= 2 && base >= 3 && w === 0) out.push({ ...b1, t: "z", s: 2, h: "Não vendeu nos últimos 7 dias", x: `Normalmente vende ${un(base)} por semana${wa === 0 ? " e também não vendeu na semana anterior" : ""}. Vale conferir se está em falta ou se o estoque está errado.` });
   });
   if (de >= 7) cg.forEach((c, g) => { if (c.b * 30 >= 500 && c.c >= c.b * 1.15) out.push({ id: "", d: g, g, t: "g", s: 3, h: `Categoria ${g} em alta`, x: `Faturamento ${Math.round((c.c / c.b - 1) * 100)}% acima da média diária dos últimos 3 meses.` }); });
-  return out.sort((a, b) => a.s - b.s || (b.cost || 0) - (a.cost || 0));
+  return out.sort((a, b) => a.s - b.s || (b.f || 0) - (a.f || 0));
 }
 function avisos() {
-  const all = insights(), T = { "": "Todos", c: "Comprar", a: "Em alta", q: "Em queda", p: "Parados", g: "Categorias" };
-  const f = avf ? all.filter(x => x.t === avf) : all;
-  const buy = all.filter(x => x.t === "c"), tc = buy.reduce((a, x) => a + (x.cost || 0), 0);
-  R.innerHTML = `<main>${topbar(`<div><h1>Avisos</h1><div class="crumb">Empório &nbsp;›&nbsp; Sugestões e alertas</div></div>`)}${nav("a")}
+  const all = insights(), T = { "": "Todos", d: "Mais vendidos da semana", a: "Em alta", q: "Em queda", z: "Sem venda", g: "Categorias" };
+  const f = avf ? all.filter(x => x.t === avf) : all, ref = P.find(p => p.s7)?.s7;
+  R.innerHTML = `<main>${topbar(`<div><h1>Avisos</h1><div class="crumb">Empório &nbsp;›&nbsp; Vendas recentes</div></div>`)}${nav("a")}
   <div class="cats" id="avc" role="tablist">${Object.entries(T).map(([k, n]) => `<button role="tab" data-f="${k}" class="${k === avf ? "on" : ""}">${n}<span>${k ? all.filter(x => x.t === k).length : all.length}</span></button>`).join("")}</div>
-  <div class="pad one">${buy.length && (!avf || avf === "c") ? `<div class="card full acc"><div class="lbl">Sugestão de compra (cobrir 15 dias)</div><div class="kv teal">${buy.length} produtos</div><div class="lbl">Custo estimado: ${brl(tc)}</div></div>` : ""}
-  ${f.length ? f.map(x => `<div class="card full al s${x.s}" ${x.id ? `data-id="${esc(x.id)}" role="link" tabindex="0"` : ""}><div class="ah">${esc(x.h)}</div><div class="an">${esc(x.d)}${x.t === "g" ? "" : ` <span class="lbl">· ${esc(x.g)}</span>`}</div><div class="lbl">${esc(x.x)}</div></div>`).join("") : `<div class="card full lbl">${loaded ? (P.length ? "Nenhum aviso por enquanto. Os avisos são recalculados a cada atualização dos dados do Hiper." : "Ainda não há produtos.") : "Carregando…"}</div>`}</div></main>`;
+  <div class="pad one">${ref ? `<div class="card full lbl">Janela dos avisos: últimos 7 dias, de ${sd(ref.de)} a ${sd(ref.ate)}. Os avisos usam só as vendas, não o estoque.</div>` : ""}
+  ${f.length ? f.map(x => `<div class="card full al s${x.s}" ${x.id ? `data-id="${esc(x.id)}" role="link" tabindex="0"` : ""}><div class="ah">${esc(x.h)}</div><div class="an">${esc(x.d)}${x.t === "g" ? "" : ` <span class="lbl">· ${esc(x.g)}</span>`}</div><div class="lbl">${esc(x.x)}</div></div>`).join("") : `<div class="card full lbl">${loaded ? (ref ? "Nenhum aviso por enquanto. Eles são recalculados a cada atualização do Hiper." : "Os avisos das vendas dos últimos dias aparecem depois da próxima atualização automática do Hiper.") : "Carregando…"}</div>`}</div></main>`;
   wireNav(); renderTopExtras();
   document.querySelectorAll("#avc button").forEach(b => b.onclick = () => { avf = b.dataset.f; avisos(); });
   document.querySelectorAll(".al[data-id]").forEach(c => { const go = () => location.hash = "p-" + encodeURIComponent(c.dataset.id); c.onclick = go; c.onkeydown = e => { if (e.key === "Enter") go(); }; });

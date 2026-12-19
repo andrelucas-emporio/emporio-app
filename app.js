@@ -334,8 +334,11 @@ function plan(t, nm) {
     for (const k of ["g", "u"]) if (map[k] !== undefined) { const v = (r[map[k]] || "").trim(); if (v) o[k] = k === "u" ? v.replace(/^un.*$/i, "Un").replace(/^kg.*$/i, "Kg") : v.toUpperCase(); }
     it.push(o);
   });
-  const nw = it.filter(o => !ex.has(o.c) && o.d), up = it.filter(o => ex.has(o.c));
-  const gone = P.filter(p => !seen.has(String(p.c)));
+  const exN = new Map(); P.forEach(p => { const k = nh(p.d); if (!exN.has(k)) exN.set(k, p); });
+  const find = o => ex.get(o.c) || exN.get(nh(o.d));
+  const nw = it.filter(o => !find(o) && o.d), up = it.filter(o => find(o));
+  const used = new Set(it.map(o => find(o)?.id).filter(Boolean));
+  const gone = P.filter(p => !used.has(p.id));
   const hasE = map.e !== undefined && !sales;
   const now = new Date(), pm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const defM = pm.getFullYear() + "-" + String(pm.getMonth() + 1).padStart(2, "0");
@@ -344,13 +347,13 @@ function plan(t, nm) {
     (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento do mês escolhido em cada produto. Preço e dados já cadastrados não mudam.</p><label>Mês das vendas <input type="month" id="om" value="${defM}"></label>`
       : (hasE ? '<label><input type="checkbox" id="oe" checked> Atualizar o estoque com os valores do arquivo</label>' : "<p>O arquivo não tem coluna de estoque: o estoque atual será mantido.</p>") +
         `<label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
-    () => applyImport({ it, ex, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value }));
+    () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value }));
 }
-async function applyImport({ it, ex, map, sales, gone, oe, rm, month }) {
+async function applyImport({ it, find, map, sales, gone, oe, rm, month }) {
   if (sales && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
   const ops = [];
   it.forEach(o => {
-    const e = ex.get(o.c), ref = doc(db, "produtos", pid(o.c));
+    const e = find(o), ref = doc(db, "produtos", pid(o.c));
     if (!e) {
       if (!o.d) return;
       const frac = o.v !== undefined && o.v % 1 !== 0;

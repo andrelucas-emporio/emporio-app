@@ -336,7 +336,7 @@ function plan(t, nm) {
   const d = [";", ",", "\t"].sort((a, b) => l.split(b).length - l.split(a).length)[0];
   const rs = parseCsv(t, d);
   if (rs.length < 2) return dlg("Arquivo vazio", "<p>Não encontrei produtos. Confira se o arquivo tem o cabeçalho e ao menos uma linha.</p>");
-  const rx = [["m", /minim/], ["k", /custo/], ["v", /quantidade vendida|qtd.* vendid|qtde.* vendid|vendid.*qtd/], ["f", /valor total|faturamento|total vendido/], ["e", /estoque|saldo|^quantidade$|^qtd/], ["c", /codigo|^cod|sku|^ean|barras|referencia/], ["d", /descri|nome|produto/], ["g", /categ|grupo|depart|secao/], ["u", /unid|medida|^un$/], ["p", /preco|valor/]];
+  const rx = [["o", /^mes$|^competencia$/], ["m", /minim/], ["k", /custo/], ["v", /quantidade vendida|qtd.* vendid|qtde.* vendid|vendid.*qtd/], ["f", /valor total|faturamento|total vendido/], ["e", /estoque|saldo|^quantidade$|^qtd/], ["c", /codigo|^cod|sku|^ean|barras|referencia/], ["d", /descri|nome|produto/], ["g", /categ|grupo|depart|secao/], ["u", /unid|medida|^un$/], ["p", /preco|valor/]];
   const map = {};
   rs[0].map(nh).forEach((h, i) => { for (const [k, re] of rx) { if (re.test(h) && map[k] === undefined) { map[k] = i; break; } } });
   if (map.c === undefined || map.d === undefined) {
@@ -345,12 +345,21 @@ function plan(t, nm) {
   const sales = map.v !== undefined || map.f !== undefined;
   const ex = new Map(P.map(p => [String(p.c), p])), seen = new Set(), it = [];
   rs.slice(1).forEach(r => {
-    const c = (r[map.c] || "").trim(); if (!c || seen.has(c)) return; seen.add(c);
-    const o = { c, d: (r[map.d] || "").trim() };
+    const c = (r[map.c] || "").trim(); if (!c) return;
+    const mo = map.o !== undefined ? (r[map.o] || "").trim() : "";
+    if (map.o !== undefined) { if (!/^\d{4}-\d{2}$/.test(mo)) return; const k = c + "|" + mo; if (seen.has(k)) return; seen.add(k); }
+    else { if (seen.has(c)) return; seen.add(c); }
+    const o = { c, d: (r[map.d] || "").trim(), mo };
     for (const k of ["p", "k", "e", "m", "v", "f"]) if (map[k] !== undefined) { const v = pn(r[map[k]]); if (!isNaN(v)) o[k] = v; }
     for (const k of ["g", "u"]) if (map[k] !== undefined) { const v = (r[map[k]] || "").trim(); if (v) o[k] = k === "u" ? v.replace(/^un.*$/i, "Un").replace(/^kg.*$/i, "Kg") : v.toUpperCase(); }
     it.push(o);
   });
+  if (map.o !== undefined) {
+    const g = new Map();
+    it.forEach(o => { let a = g.get(o.c); if (!a) { a = { ...o, mv: {}, mf: {} }; g.set(o.c, a); } if (o.v !== undefined) a.mv[o.mo] = o.v; if (o.f !== undefined) a.mf[o.mo] = o.f; });
+    it.length = 0; g.forEach(a => it.push(a));
+  }
+  const nmo = map.o !== undefined ? new Set(rs.slice(1).map(r => (r[map.o] || "").trim()).filter(x => /^\d{4}-\d{2}$/.test(x))).size : 0;
   const exN = new Map(); P.forEach(p => { const k = nh(p.d); if (!exN.has(k)) exN.set(k, p); });
   const find = o => ex.get(o.c) || exN.get(nh(o.d));
   const nw = it.filter(o => !find(o) && o.d), up = it.filter(o => find(o));
@@ -361,28 +370,29 @@ function plan(t, nm) {
   const defM = pm.getFullYear() + "-" + String(pm.getMonth() + 1).padStart(2, "0");
   dlg("Importar produtos",
     `<p>${esc(nm)}: <b>${it.length}</b> produtos no arquivo, <b>${nw.length}</b> novos e <b>${up.length}</b> já cadastrados.</p>` +
-    (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento do mês escolhido em cada produto. Preço e dados já cadastrados não mudam.</p><label>Mês das vendas <input type="month" id="om" value="${defM}"></label><label><input type="checkbox" id="onx"> Histórico do Nex (anterior ao Hiper): soma com o que veio do Hiper</label>`
+    (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento ${nmo ? `de <b>${nmo} meses</b> (coluna Mês)` : "do mês escolhido"} em cada produto. Preço e dados já cadastrados não mudam.</p>${nmo ? "" : `<label>Mês das vendas <input type="month" id="om" value="${defM}"></label>`}<label><input type="checkbox" id="onx" ${nmo ? "checked" : ""}> Histórico do Nex (anterior ao Hiper): soma com o que veio do Hiper</label>`
       : (hasE ? '<label><input type="checkbox" id="oe" checked> Atualizar o estoque com os valores do arquivo</label>' : "<p>O arquivo não tem coluna de estoque: o estoque atual será mantido.</p>") +
         `<label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
     () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value, nex: !!$("#onx")?.checked }));
 }
 async function applyImport({ it, find, map, sales, gone, oe, rm, month, nex }) {
   const hk = nex ? "hn" : "h", fk = nex ? "fn" : "f";
-  if (sales && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
+  const multi = it.some(o => o.mv);
+  if (sales && !multi && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
   const ops = [];
   it.forEach(o => {
     const e = find(o), ref = doc(db, "produtos", pid(o.c));
     if (!e) {
       if (!o.d) return;
-      const frac = o.v !== undefined && o.v % 1 !== 0;
+      const frac = o.mv ? Object.values(o.mv).some(x => x % 1 !== 0) : o.v !== undefined && o.v % 1 !== 0;
       const data = { c: o.c, d: o.d, p: o.p ?? 0, k: o.k ?? 0, g: o.g || "SEM CATEGORIA", u: o.u || (frac ? "Kg" : "Un"), e: o.e ?? 0, m: o.m ?? 0 };
-      if (sales && o.v !== undefined) data[hk] = { [month]: o.v };
-      if (sales && o.f !== undefined) data[fk] = { [month]: o.f };
+      if (sales && o.mv) { if (Object.keys(o.mv).length) data[hk] = o.mv; if (Object.keys(o.mf).length) data[fk] = o.mf; }
+      else { if (sales && o.v !== undefined) data[hk] = { [month]: o.v }; if (sales && o.f !== undefined) data[fk] = { [month]: o.f }; }
       ops.push({ ref, data, merge: false });
     } else if (sales) {
       const data = {};
-      if (o.v !== undefined) data[hk] = { [month]: o.v };
-      if (o.f !== undefined) data[fk] = { [month]: o.f };
+      if (o.mv) { if (Object.keys(o.mv).length) data[hk] = o.mv; if (Object.keys(o.mf).length) data[fk] = o.mf; }
+      else { if (o.v !== undefined) data[hk] = { [month]: o.v }; if (o.f !== undefined) data[fk] = { [month]: o.f }; }
       if (Object.keys(data).length) ops.push({ ref: doc(db, "produtos", e.id), data, merge: true });
     } else {
       const data = {};

@@ -372,10 +372,10 @@ function plan(t, nm) {
     `<p>${esc(nm)}: <b>${it.length}</b> produtos no arquivo, <b>${nw.length}</b> novos e <b>${up.length}</b> já cadastrados.</p>` +
     (sales ? `<p>Relatório de vendas: grava a quantidade e o faturamento ${nmo ? `de <b>${nmo} meses</b> (coluna Mês)` : "do mês escolhido"} em cada produto. Preço e dados já cadastrados não mudam.</p>${nmo ? "" : `<label>Mês das vendas <input type="month" id="om" value="${defM}"></label>`}<label><input type="checkbox" id="onx" ${nmo ? "checked" : ""}> Histórico do Nex (anterior ao Hiper): soma com o que veio do Hiper</label>`
       : (hasE ? '<label><input type="checkbox" id="oe" checked> Atualizar o estoque com os valores do arquivo</label>' : "<p>O arquivo não tem coluna de estoque: o estoque atual será mantido.</p>") +
-        `<label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
-    () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value, nex: !!$("#onx")?.checked }));
+        `<label><input type="checkbox" id="onw"> Cadastrar também os ${nw.length} produtos novos (sem preço e com estoque zero)</label><label><input type="checkbox" id="orm"> Apagar os ${gone.length} produtos que não estão no arquivo</label>`),
+    () => applyImport({ it, find, map, sales, gone, oe: !!$("#oe")?.checked, nonew: !sales && !$("#onw")?.checked, rm: !!$("#orm")?.checked, month: $("#om")?.value, nex: !!$("#onx")?.checked }));
 }
-async function applyImport({ it, find, map, sales, gone, oe, rm, month, nex }) {
+async function applyImport({ it, find, map, sales, gone, oe, rm, month, nex, nonew }) {
   const hk = nex ? "hn" : "h", fk = nex ? "fn" : "f";
   const multi = it.some(o => o.mv);
   if (sales && !multi && !/^\d{4}-\d{2}$/.test(month || "")) return toast("Escolha o mês das vendas.");
@@ -383,7 +383,7 @@ async function applyImport({ it, find, map, sales, gone, oe, rm, month, nex }) {
   it.forEach(o => {
     const e = find(o), ref = doc(db, "produtos", pid(o.c));
     if (!e) {
-      if (!o.d) return;
+      if (!o.d || nonew) return;
       const frac = o.mv ? Object.values(o.mv).some(x => x % 1 !== 0) : o.v !== undefined && o.v % 1 !== 0;
       const data = { c: o.c, d: o.d, p: o.p ?? 0, k: o.k ?? 0, g: o.g || "SEM CATEGORIA", u: o.u || (frac ? "Kg" : "Un"), e: o.e ?? 0, m: o.m ?? 0 };
       if (sales && o.mv) { if (Object.keys(o.mv).length) data[hk] = o.mv; if (Object.keys(o.mf).length) data[fk] = o.mf; }

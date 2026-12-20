@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, updateDoc, writeBatch, increment
+  collection, doc, onSnapshot, updateDoc, writeBatch, increment, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
@@ -298,8 +298,10 @@ function detail(id) {
   else body = `<div class="pad"><div class="card"><div class="g2"><div><div class="lbl">Descrição</div><div class="val">${esc(p.d)}</div></div><div><div class="lbl">Código</div><div class="val">${esc(p.c)}</div></div></div><div class="lbl">Categoria</div><div class="val" style="margin-bottom:0">${esc(p.g || "—")}</div></div>
   <div class="card acc"><div class="lbl">Preço</div><div class="val teal">${brl(p.p)}</div><div class="lbl">Preço de custo</div><div class="val" style="margin-bottom:0">${brl(p.k)}</div></div>
   <div class="card full"><div class="g3"><div><div class="lbl">Estoque mínimo</div><div class="val" style="margin-bottom:0" id="vm">${num(p.m)}</div></div><div><div class="lbl">Estoque atual (Hiper)</div><div class="val" style="margin-bottom:0" id="ve">${num(p.e)}</div></div><div><div class="lbl">Unidade de medida</div><div class="val" style="margin-bottom:0">${esc(p.u || "Un")}</div></div></div></div>
+  <div class="card full"><h3>Ajustar estoque no Hiper</h3><div class="adj"><select id="mt" aria-label="Motivo"><option>Compra</option><option>Perda</option><option>Devolução</option><option>Contagem</option></select><input type="number" id="qt" step="${step}" min="0" placeholder="Quantidade" aria-label="Quantidade"><button class="btn" id="sa">Enviar ao Hiper</button></div>
+  <div class="hint lbl" id="hq">Compra e Devolução somam, Perda subtrai, Contagem define o valor exato. O ajuste vai para o Hiper na próxima atualização automática.</div><div id="pj">${pendHtml(p)}</div></div>
   <div class="card full"><h3>Estoque mínimo</h3><div class="adj"><label class="lbl" for="mi">Avisar quando ficar abaixo de</label><input type="number" id="mi" step="${step}" min="0" value="${p.m || 0}"><button class="btn o" id="sm">Salvar mínimo</button></div>
-  <div class="hint lbl">O estoque atual vem do Hiper e é atualizado automaticamente. Para corrigir a quantidade, faça o ajuste no Hiper.</div></div></div>`;
+  <div class="hint lbl">O mínimo também é enviado ao Hiper.</div></div></div>`;
   R.innerHTML = `<main>${topbar(`<div><h1><a class="back" id="bk" role="button" tabindex="0" aria-label="Voltar">←</a>${esc(p.d)}</h1><div class="crumb">Empório &nbsp;›&nbsp; <a id="cl">Lista de Produtos</a> &nbsp;›&nbsp; ${esc(p.d)}</div></div>`)}
   <div class="tabs" role="tablist"><button role="tab" data-t="d" class="${tab === "d" ? "on" : ""}">Detalhes do produto</button><button role="tab" data-t="s" class="${tab === "s" ? "on" : ""}">Estatísticas</button></div>${body}</main>`;
   wireBack(); renderTopExtras();
@@ -309,14 +311,34 @@ function detail(id) {
     $("#sm").onclick = () => {
       const v = +$("#mi").value;
       if (isNaN(v) || v < 0) return toast("Informe um estoque mínimo válido.");
-      updateDoc(doc(db, "produtos", p.id), { m: v }).catch(e => toast("Erro ao salvar: " + e.message));
+      updateDoc(doc(db, "produtos", p.id), { m: v, mp: true }).catch(e => toast("Erro ao salvar: " + e.message));
       toast("Estoque mínimo salvo");
     };
+    $("#mt").onchange = () => { $("#qt").placeholder = $("#mt").value === "Contagem" ? "Quantidade contada" : "Quantidade"; };
+    $("#sa").onclick = () => adjust(p.id);
+    wirePend(p);
   }
 }
-function hist(p) {
-  const h = $("#hs"); if (!h) return;
-  h.innerHTML = (p.mv || []).slice(0, 5).map(m => `<li><span>${new Date(m.t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · ${esc(m.r)}</span><b class="${m.q > 0 ? "pos" : "neg"}">${m.q > 0 ? "+" : ""}${num(m.q)}</b></li>`).join("");
+const dt2 = t => new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const sinal = (t, q) => t === "Contagem" ? "= " + num(q) : (t === "Perda" ? "−" : "+") + num(q);
+function previsto(p) {
+  let e = p.e || 0;
+  for (const a of p.aj || []) e = a.t === "Contagem" ? a.q : e + (a.t === "Perda" ? -a.q : a.q);
+  return Math.round(e * 1000) / 1000;
+}
+function pendHtml(p) {
+  const aj = p.aj || [], h = (p.ajh || []).slice(0, 5);
+  let s = "";
+  if (aj.length) s += `<h4 class="lbl" style="margin:12px 0 4px">Pendente para o Hiper</h4><ul class="hist">${aj.map((a, i) => `<li><span>${dt2(a.em)} · ${esc(a.t)}</span><b>${sinal(a.t, a.q)}</b> <a role="button" tabindex="0" class="cx" data-i="${i}">cancelar</a></li>`).join("")}</ul><div class="lbl">Estoque previsto depois do envio: <b>${num(previsto(p))}</b></div>${p.aje ? `<div class="lbl neg">Última tentativa falhou: ${esc(p.aje)}</div>` : ""}`;
+  if (p.mp) s += `<div class="lbl" style="margin-top:6px">Estoque mínimo ${num(p.m)} pendente para o Hiper.</div>`;
+  if (h.length) s += `<h4 class="lbl" style="margin:12px 0 4px">Últimos envios</h4><ul class="hist">${h.map(a => `<li><span>${dt2(a.em)} · ${esc(a.t)} ${sinal(a.t, a.q)}${a.st === "ok" ? ` (${num(a.antes)} → ${num(a.depois)})` : ` · <span class="neg">erro: ${esc(a.msg || "")}</span>`}</span><b class="${a.st === "ok" ? "pos" : "neg"}">${a.st === "ok" ? "OK" : "Erro"}</b></li>`).join("")}</ul>`;
+  return s;
+}
+function wirePend(p) {
+  document.querySelectorAll("#pj .cx").forEach(x => x.onclick = () => {
+    const a = (p.aj || [])[+x.dataset.i]; if (!a) return;
+    updateDoc(doc(db, "produtos", p.id), { aj: arrayRemove(a) }).then(() => toast("Ajuste cancelado")).catch(e => toast("Erro: " + e.message));
+  });
 }
 function wireBack() {
   const b = $("#bk"); if (!b) return;
@@ -324,14 +346,12 @@ function wireBack() {
 }
 function adjust(id) {
   const p = P.find(x => x.id === id); if (!p) return;
-  const v = +$("#qt").value, r = $("#mt").value;
-  if (!v) return toast("Informe uma quantidade diferente de zero.");
-  let d = r === "Contagem" ? v - (p.e || 0) : r === "Perda" ? -Math.abs(v) : Math.abs(v);
-  d = Math.round(d * 1000) / 1000;
-  if (!d) return toast("O estoque já está com essa quantidade.");
-  const mv = [{ t: Date.now(), q: d, r }, ...(p.mv || [])].slice(0, 20);
-  updateDoc(doc(db, "produtos", id), { e: increment(d), mv }).catch(e => toast("Erro ao salvar: " + e.message));
-  toast("Estoque atualizado");
+  const t = $("#mt").value, q = Math.round(Math.abs(+$("#qt").value) * 1000) / 1000;
+  if ($("#qt").value === "" || isNaN(q) || (!q && t !== "Contagem")) return toast("Informe a quantidade.");
+  const a = { i: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t, q, em: Date.now() };
+  updateDoc(doc(db, "produtos", id), { aj: arrayUnion(a) }).catch(e => toast("Erro ao salvar: " + e.message));
+  $("#qt").value = "";
+  toast("Ajuste na fila para o Hiper");
 }
 
 /* ---------- importar CSV ---------- */
@@ -496,6 +516,7 @@ function refresh() {
   const id = decodeURIComponent(h.slice(2)), p = P.find(x => x.id === id);
   if (!p || !$("#ve") && tab === "d" || tab === "s") { if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) detail(id); return; }
   $("#ve").textContent = num(p.e); $("#vm").textContent = num(p.m);
+  const pj = $("#pj"); if (pj) { pj.innerHTML = pendHtml(p); wirePend(p); }
   const sy = $("#sy"); if (sy) renderTopExtras();
 }
 addEventListener("hashchange", route);

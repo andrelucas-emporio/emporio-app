@@ -1,4 +1,4 @@
-const V = "emporio-v13";
+const V = "emporio-v15";
 const SHELL = ["./", "index.html", "app.js", "style.css", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

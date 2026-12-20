@@ -82,7 +82,7 @@ function updBanner() {
   const f = x => x.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", " às");
   const ok = d(META.em), er = d(META.erro_em);
   let cls = "upd", t;
-  if (er && (!ok || er > ok)) { cls += " err"; t = `⚠ Falha na atualização em ${f(er)}${META.erro_msg ? ": " + esc(META.erro_msg) : ""}. Últimos dados: ${ok ? f(ok) : "nenhum"}`; }
+  if (er && (!ok || er > ok)) { cls += " err"; t = `⚠ Falha na atualização em ${f(er)}${META.erro_msg ? ": " + esc(META.erro_msg) : ""}${META.erro_pc && !String(META.erro_msg || "").includes(META.erro_pc) ? " [PC " + esc(META.erro_pc) + "]" : ""}. Últimos dados: ${ok ? f(ok) : "nenhum"}`; }
   else if (!ok) t = "Aguardando a primeira atualização automática do Hiper";
   else if (Date.now() - ok > 26 * 3600 * 1000) { cls += " warn"; t = `Dados desatualizados. Última atualização em ${f(ok)}`; }
   else t = `Dados do Hiper atualizados em ${f(ok)}`;
